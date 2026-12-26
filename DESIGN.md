@@ -272,7 +272,9 @@ Nerve is a console for a fleet of agents, drawn as a quiet layered desktop works
 
 The system's own interface face runs the UI and the headings (SF on the Mac, the platform's fallback elsewhere); a mono measures. Size, face, weight and color carry the order: headings and titles take the system face at its semibold, running text its regular. Surfaces are calm and near-neutral, and depth falls as a soft blurred shadow, never a hard offset: what rests on the sheet sits with a hairline shadow, what is in the hand rises under a wide one.
 
-The palettes are Workbench Night (the default), Workbench Paper, Night, Daylight, Nord, Dracula, Catppuccin Mocha, Tokyo Night, GitHub Light and Solarized Light. They share the same layout, faces, sizes, shapes and motion. A theme changes values, never a measure.
+The 18 built-in palettes are Workbench Night (the default), Workbench Paper, Night, Daylight, Nord, Dracula, Catppuccin Mocha, Tokyo Night, GitHub Light, Solarized Light, Ayu Dark, Ayu Mirage, Ayu Light, Aura, Gruvbox Dark, Gruvbox Light, Rosé Pine and One Dark. They share the same layout, faces, sizes, shapes and motion. A theme changes values, never a measure.
+
+In Appearance, search the gallery to add a theme or download it as VS Code JSON. Imported themes use colors from VS Code theme JSON or the light and dark `cssVars` in tweakcn registry JSON. Added themes stay in this browser and can be removed. No extensions run.
 
 **In ten lines**
 1. The system face carries the order: size, weight and color, with mono for measures.
