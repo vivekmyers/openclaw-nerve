@@ -493,6 +493,7 @@ The Settings drawer has five sections: **Connection**, **Audio**, **Appearance**
 | Text size, and text size in the editor (13 by default, both) | Appearance | Browser |
 | Every model and effort in the fleet: defaults, each agent, its subagents and crons | Models | The gateway's config, chats and crons |
 | Tasks, Commands in the message box, hidden files | Appearance | Browser |
+| Next-message suggestions: on gateways that support `chat.predict`, set `gateway.controlUi.experimental.composerPredictions.enabled` to `true` to opt in. Nerve requests a suggestion after the agent replies, not on each keystroke. Suggestions may use additional model tokens and are never sent automatically | Gateway | Gateway config |
 | Host in the status bar (`CPU 23% · RAM 61% · Disk 48%`, off by default; a click opens the Host tab) | Appearance | Browser (`nerve:showSystemResources`), synced across tabs |
 | Install app (where the browser offers it) | App | Browser |
 | Notifications on this device, and a test notification | App | Browser push subscription, plus the server's `push/subscriptions.json` |
