@@ -524,7 +524,9 @@ With the OpenClaw `better-prompt` plugin installed and enabled, the chat compose
 
 ## Kanban
 
-Kanban board configuration lives in the runtime data file `${NERVE_DATA_DIR:-~/.nerve}/kanban/tasks.json`, not in `.env`. Manage it with the REST API:
+Both the full Tasks view and the side panel open **Workboard** by default when available. This view reads tasks directly from Workboard. Pick a board and turn on **Done** to include finished tasks. The settings below apply only to the separate, editable **Nerve** board, not to Workboard.
+
+Local board configuration lives in the runtime data file `${NERVE_DATA_DIR:-~/.nerve}/kanban/tasks.json`, not in `.env`. Manage it with the REST API:
 
 ```bash
 # Read the current config
