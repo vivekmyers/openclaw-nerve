@@ -563,6 +563,32 @@
     gap: calc(8 * var(--u));
     max-width: calc(560 * var(--u));
   }
+  /* Keep the reply and Send together when the card has room for a usable field. */
+  .desk-lead .desk-field-form:has([data-reply-field]) {
+    flex-flow: row wrap;
+    align-items: flex-end;
+    max-width: none;
+  }
+  .desk-lead .desk-field-wrap {
+    flex: 1 1 calc(280 * var(--u));
+    min-width: 0;
+  }
+  .desk-field-wrap,
+  .desk-ask-wrap {
+    position: relative;
+    display: block;
+    min-width: 0;
+  }
+  .desk-field-wrap {
+    background-color: var(--color-sheet);
+    border-radius: var(--r-md);
+  }
+  .desk-field-wrap > .desk-field {
+    background-color: transparent;
+  }
+  .desk-field-wrap > .pill-mirror {
+    border-color: transparent;
+  }
   .desk-field {
     display: block;
     box-sizing: border-box;
@@ -671,9 +697,14 @@
     width: calc(10 * var(--u));
     height: calc(10 * var(--u));
   }
+  .desk-ask-wrap,
   .desk-ask-plate > .desk-ask-text {
     grid-row: 1;
     grid-column: 1 / -1;
+  }
+  .desk-ask-wrap > .desk-ask-text {
+    display: block;
+    width: 100%;
   }
   .desk-ask-text {
     box-sizing: border-box;
