@@ -217,7 +217,7 @@ describe('a workspace file', () => {
     routes['/api/workspace/'] = () => Response.json({ remoteWorkspace: true, ...UNSUPPORTED });
     const { ConfigTab } = await import('@/features/workspace/tabs/ConfigTab');
     const { PanelContext } = await import('@/features/workspace/panel/panelContext');
-    const { resetPages, setPageOf } = await import('@/features/workspace/panel/panelPages');
+    const { resetPages, setPageOf } = await import('@/features/workspace/panel/panelPagesModel');
     resetPages();
     setPageOf('config', 'file:soul@ops');
     const tab = (active: boolean) => (

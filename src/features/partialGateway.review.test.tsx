@@ -49,7 +49,7 @@ const asked = (part: string, method?: string) => fetchMock.mock.calls.filter(([u
 /** The page of SOUL.md in the Config tab. */
 async function renderSoul() {
   const { ConfigTab } = await import('@/features/workspace/tabs/ConfigTab');
-  const { resetPages, setPageOf } = await import('@/features/workspace/panel/panelPages');
+  const { resetPages, setPageOf } = await import('@/features/workspace/panel/panelPagesModel');
   const { PanelContext } = await import('@/features/workspace/panel/panelContext');
   resetPages();
   setPageOf('config', 'file:soul@ops');

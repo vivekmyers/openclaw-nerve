@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PanelBack, PanelBar, PanelScroll, PanelSearch } from './PanelParts';
 import { PanelContext, ShownContext, usePanelPage, type PanelValue } from './panelContext';
 import { PanelPages } from './PanelPages';
-import { resetPages } from './panelPages';
+import { resetPages } from './panelPagesModel';
 
 const PANEL: PanelValue = {
   tab: 'crons', active: true, wide: false, compact: false, request: null, tell: vi.fn(), lost: { since: null, trying: false, tryNow: vi.fn() },

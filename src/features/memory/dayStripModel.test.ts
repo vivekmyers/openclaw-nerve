@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, dateAt, dayWords, lastWeekFor, middayOf, mondayOf, stripWeeks, weekWords } from './dayStrip';
+import { addDays, dateAt, dayWords, lastWeekFor, middayOf, mondayOf, stripWeeks, weekWords } from './dayStripModel';
 
 const NOW = new Date(2026, 10, 23, 10, 26).getTime();
 

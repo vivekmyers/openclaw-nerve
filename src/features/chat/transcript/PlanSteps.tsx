@@ -7,7 +7,7 @@ import { summarizeProgress } from '@/features/progress/cardModel';
 import type { SessionPlan } from '@/features/progress/SessionPlan';
 import { formatWhen, formatDuration } from '@/lib/timeWords';
 import { RunTime } from '../components/RunClock';
-import { measureInWords, placeOnPlan, type PlannedStep } from './planSteps';
+import { measureInWords, placeOnPlan, type PlannedStep } from './planStepsModel';
 import type { StepDecision } from './run';
 import { useChanges } from './stepDetails';
 import { Edits, StepRow, type StepSearch } from './StepRow';

@@ -8,7 +8,7 @@ import { resetDrafts } from '../crons/cronDrafts';
 import { normalizeCronJob, type CronJob, type CronRun, type CronSave, type CronsState } from '../hooks/useCrons';
 import { resetServerZone } from '../hooks/useServerZone';
 import { PanelContext, type PanelRequest, type PanelValue } from '../panel/panelContext';
-import { openPageOf, resetPages } from '../panel/panelPages';
+import { openPageOf, resetPages } from '../panel/panelPagesModel';
 import { CronsTab } from './CronsTab';
 
 const refreshSessions = vi.fn(async () => {});

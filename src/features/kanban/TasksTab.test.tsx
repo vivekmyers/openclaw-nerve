@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { FRESH } from '@/lib/freshPress';
 import type { QuestionPrompt } from '@/features/questions/questionModel';
 import { PanelContext, type PanelValue } from '@/features/workspace/panel/panelContext';
-import { resetPages } from '@/features/workspace/panel/panelPages';
+import { resetPages } from '@/features/workspace/panel/panelPagesModel';
 import { publishSignals, resetSignals, usePanelSignals } from '@/features/workspace/panel/signals';
 import type { KanbanTask } from './types';
 import { resetReviewResults } from './hooks/useReviewResult';

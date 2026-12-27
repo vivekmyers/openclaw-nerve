@@ -6,7 +6,7 @@ import { openEditor, stubTextLayout, typeInto } from '@/features/workspace/edito
 import { resetTextDrafts } from '@/features/workspace/editor';
 import { loadTextEditor } from '@/features/workspace/editor/loadTextEditor';
 import { PanelContext, type PanelValue } from '@/features/workspace/panel/panelContext';
-import { resetPages } from '@/features/workspace/panel/panelPages';
+import { resetPages } from '@/features/workspace/panel/panelPagesModel';
 import type { ToastMessage } from '@/hooks/useToast';
 import { publishGatewayAnnouncesCapabilities, publishGatewayMethods, forgetGatewayRouteAnswers } from '@/lib/gatewayMethods';
 import { resetNotes } from './agentNotes';

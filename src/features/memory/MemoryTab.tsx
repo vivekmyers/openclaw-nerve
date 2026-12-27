@@ -23,7 +23,7 @@ import { useGatewayLacks, useGatewayRouteUnsupported, useGatewayServesMemoryFile
 import { isStill } from '@/lib/motion';
 import { dateOfNotes, groupDays, type DayNotes, type NotesDay } from './dailyNotes';
 import { DayStrip } from './DayStrip';
-import { addDays, dateAt, dayWords, mondayOf, WEEKS } from './dayStrip';
+import { addDays, dateAt, dayWords, mondayOf, WEEKS } from './dayStripModel';
 import { LinesContext, type LinesPage } from './linesContext';
 import { preloadNotesMarkdown } from './loadNotesMarkdown';
 import { newMemories, useNewMemory } from './memoryDrafts';

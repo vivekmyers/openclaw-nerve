@@ -14,7 +14,7 @@ import { useChanges, usePanel, usePanelLoad } from '../panel/panelContext';
 import { useTextDraft } from '../editor';
 import type { useWorkspaceFile } from '../hooks/useWorkspaceFile';
 import { configDraftKind, type ConfigFile } from '../tabs/configFiles';
-import { readFilePage, readPathLinks } from './filePage';
+import { readFilePage, readPathLinks } from './filePageModel';
 import { loadMarkdown } from './loadMarkdown';
 
 const MarkdownRenderer = lazy(loadMarkdown);

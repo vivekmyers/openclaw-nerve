@@ -10,7 +10,7 @@ import { loadTextEditor } from '../editor/loadTextEditor';
 import { resetSkills } from '../hooks/useSkills';
 import { resetWorkspaceFiles } from '../hooks/useWorkspaceFiles';
 import { PanelContext, ShownContext, type PanelValue } from '../panel/panelContext';
-import { resetPages } from '../panel/panelPages';
+import { resetPages } from '../panel/panelPagesModel';
 import { readPersistedDraft, writePersistedDraft } from '../persistedDrafts';
 import { CONFIG_FILES } from './configFiles';
 import { ConfigTab } from './ConfigTab';

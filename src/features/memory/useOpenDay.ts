@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotesDay } from './dailyNotes';
-import { addDays, lastWeekFor, WEEKS } from './dayStrip';
+import { addDays, lastWeekFor, WEEKS } from './dayStripModel';
 import type { Memories } from './useMemories';
 
 /** Nothing older is asked for. */

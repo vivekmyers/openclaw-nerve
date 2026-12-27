@@ -1,7 +1,7 @@
 /** Five weeks of notes as cells. A lit cell is a day with something in it, and a taller one has more. */
 
 import type { ComponentProps } from 'react';
-import { dayWords, stripWeeks, weekWords } from './dayStrip';
+import { dayWords, stripWeeks, weekWords } from './dayStripModel';
 
 interface DayStripProps extends ComponentProps<'div'> {
   /** The Monday of the last week. */

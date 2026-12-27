@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFilePage, readPathLinks } from './filePage';
+import { readFilePage, readPathLinks } from './filePageModel';
 
 const RULES = `# Working rules
 

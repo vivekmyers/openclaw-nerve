@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProgressStep } from '@/features/progress/cardModel';
 import type { ChatMsg } from '../types';
 import { toolCallText } from '../operations/loadHistory';
-import { measureInWords, placeOnPlan } from './planSteps';
+import { measureInWords, placeOnPlan } from './planStepsModel';
 import { stepsOf } from './steps';
 
 const plan = (...done: ProgressStep['status'][]): ProgressStep[] => ['Read it', 'Change it', 'Test it'].map((step, i) => ({ step, status: done[i] ?? 'pending' }));

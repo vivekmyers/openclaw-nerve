@@ -27,7 +27,7 @@ import { useServerZone } from '../hooks/useServerZone';
 import {
   AgentKeys, PANEL_WORDS, PanelBar, PanelLead, PanelPages, PanelPart, PanelScroll, PanelSearch, useChanges, usePanel, usePanelLoad, usePanelPage,
 } from '../panel';
-import { openPageOf } from '../panel/panelPages';
+import { openPageOf } from '../panel/panelPagesModel';
 import { dayRange, firstRunsSentence, readerTimeZone, runDay, scheduleOfJob, scheduleOnTwoClocks } from '../schedule';
 import { draftOf, formOfDraft, newDraft, type CronDraft, type Starter } from '../crons/cronDraft';
 import { draftFor, keepDraft, setSaving, useKeptDraft } from '../crons/cronDrafts';

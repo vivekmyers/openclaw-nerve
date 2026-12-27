@@ -9,7 +9,7 @@ import { EditorPage, placeIn, useTextEdit, type WriteResult } from '@/features/w
 import { loadReason, useChanges, usePanel } from '@/features/workspace/panel';
 import { countOf } from '@/lib/text/lists';
 import { dateOfNotes } from './dailyNotes';
-import { dayWords } from './dayStrip';
+import { dayWords } from './dayStripModel';
 import { planChange, planUndo, sectionSource, type NotesChange, type SectionAddress } from './notesEdit';
 import { isNote, parseNotes, SAVED, type NotesFile, type NotesSection } from './notesFile';
 import { textDraftKind, type TextPage } from './textPages';

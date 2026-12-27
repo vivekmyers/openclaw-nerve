@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { openPageOf, watchPages } from '@/features/workspace/panel/panelPages';
+import { openPageOf, watchPages } from '@/features/workspace/panel/panelPagesModel';
 import { useSidePanelState } from '@/features/workspace/sidePanelState';
 
 const cronPage = () => openPageOf('crons');

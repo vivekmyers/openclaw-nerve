@@ -5,7 +5,7 @@ import { formatWhen } from '@/lib/timeWords';
 import type { Memory } from '@/types';
 import type { PanelTab } from '../sidePanelState';
 import { panelLoadOf, type PanelLoad, type PanelSource } from './panelLoad';
-import { openPageOf, setPageOf, watchPages } from './panelPages';
+import { openPageOf, setPageOf, watchPages } from './panelPagesModel';
 import type { LostConnection } from './useLostConnection';
 
 /** Another part of the app asked for something in this tab. Each request has its own nonce. */
