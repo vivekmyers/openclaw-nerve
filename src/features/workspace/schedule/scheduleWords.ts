@@ -1,6 +1,6 @@
 /**
- * Schedules and run times as people say them: "Weekdays at 08:00", "Tue 08:00", "Next at 10:45, 11:15
- * and 11:45."
+ * Schedules and run times as people say them: "Weekdays at 8:00 am", "Tue 8:00 am", "Next at 10:45
+ * am, 11:15 am and 11:45 am."
  *
  * The words come from what an expression does and not from how it is written, so `0 9 * * 7`, `@weekly`
  * and `0 0 9 * * sun` all read as days. What has no plain words is quoted: nothing here guesses.
@@ -26,9 +26,12 @@ const MOST_TIMES = 4;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function clock({ hour, minute }: Pick<WallTime, 'hour' | 'minute'>): string {
-  return `${pad(hour)}:${pad(minute)}`;
+/** A clock as people say it: `8:05 am`. The shared formatting (`timeWords`) agrees on this shape. */
+export function clockInWords({ hour, minute }: Pick<WallTime, 'hour' | 'minute'>): string {
+  return `${hour % 12 || 12}:${pad(minute)} ${hour < 12 ? 'am' : 'pm'}`;
 }
+
+const clock = clockInWords;
 
 const shortMonth = (month: number) => LONG_MONTHS[month - 1].slice(0, 3);
 
@@ -140,10 +143,10 @@ function onceInWords(at: string, now: number, readerZone: string): string {
   return `Once, on ${longDay(instant, now, readerZone)} at ${clock(wallTime(instant, readerZone))}`;
 }
 
-/** "Friday 27 November", with the year when it is another one. */
+/** "Friday, November 27", with the year when it is another one. */
 function longDay(instant: number, now: number, zone: string): string {
   const { weekday, day, month, year } = wallTime(instant, zone);
-  return `${LONG_DAYS[weekday]} ${day} ${LONG_MONTHS[month - 1]}${year === wallTime(now, zone).year ? '' : ` ${year}`}`;
+  return `${LONG_DAYS[weekday]}, ${LONG_MONTHS[month - 1]} ${day}${year === wallTime(now, zone).year ? '' : `, ${year}`}`;
 }
 
 /**
@@ -181,13 +184,13 @@ export function clockName(tz: string | undefined): string {
 }
 
 export interface TwoClocks {
-  /** The schedule on its own clock: "Weekdays at 08:00". */
+  /** The schedule on its own clock: "Weekdays at 8:00 am". */
   words: string;
   /** Whose clock that is, when it is not the reader's: "server time". Null while both show the same. */
   clock: string | null;
-  /** The same on the reader's clock: "11:00", "01:00 the next day". Null when there is nothing to add or it is not known. */
+  /** The same on the reader's clock: "11:00 am", "1:00 am the next day". Null when there is nothing to add or it is not known. */
   here: string | null;
-  /** All of it: "Weekdays at 08:00, server time. Here that is 11:00." Without a period when it is only the words. */
+  /** All of it: "Weekdays at 8:00 am, server time. Here that is 11:00 am." Without a period when it is only the words. */
   text: string;
 }
 
@@ -238,7 +241,7 @@ export function scheduleOnTwoClocks(schedule: Schedule, now: number, serverZone:
 
 // ─── Run times ───
 
-/** "Mon 30 Nov", with the year when that is a year or more away from now. */
+/** "Mon Nov 30", with the year when that is a year or more away from now. */
 export function runDay(run: number, now: number, zone: string): string {
   const { weekday } = wallTime(run, zone);
   return `${SHORT_DAYS[weekday]} ${runDate(run, now, zone)}`;
@@ -247,10 +250,10 @@ export function runDay(run: number, now: number, zone: string): string {
 function runDate(run: number, now: number, zone: string): string {
   const { day, month, year } = wallTime(run, zone);
   // Without the year, 29 Feb of 2028 would read as next February.
-  return `${day} ${shortMonth(month)}${Math.abs(daysBetween(now, run, zone)) >= 365 ? ` ${year}` : ''}`;
+  return `${shortMonth(month)} ${day}${Math.abs(daysBetween(now, run, zone)) >= 365 ? `, ${year}` : ''}`;
 }
 
-/** A run as shortly as it can be told from the others: "16:00" today, "Tue 08:00" within a week, else "30 Nov". */
+/** A run as shortly as it can be told from the others: "4:00 pm" today, "Tue 8:00 am" within a week, else "Nov 30". */
 export function runLabel(run: number, now: number, zone: string): string {
   const days = daysBetween(now, run, zone);
   const at = clock(wallTime(run, zone));
@@ -263,13 +266,13 @@ export function runLabel(run: number, now: number, zone: string): string {
  * for one that the gateway plans at another time: the retry of a failed run, or a start it puts off a little.
  */
 export function wordsNameTime({ words, clock: whose, here }: TwoClocks, runs: readonly number[], zone: string): boolean {
-  const named = (whose === null ? words : here ?? '').match(/\b\d\d:\d\d\b/g) ?? [];
+  const named = (whose === null ? words : here ?? '').match(/\b\d{1,2}:\d\d [ap]m\b/g) ?? [];
   return named.length === 1 && runs.every((run) => clock(wallTime(run, zone)) === named[0]);
 }
 
 /**
- * The runs after a schedule that was just said in words: "Next at 10:45, 11:15 and 11:45.", or "Next
- * tomorrow, Wed 25 Nov and Thu 26 Nov." when all of them have the time that the words name. When the
+ * The runs after a schedule that was just said in words: "Next at 10:45 am, 11:15 am and 11:45 am.",
+ * or "Next tomorrow, Wed Nov 25 and Thu Nov 26." when all of them have the time that the words name. When the
  * words do not name it (`saysTime` is false, see `wordsNameTime`) each day has its time. Empty without runs.
  */
 export function nextRunsSentence(runs: readonly number[], now: number, zone: string, saysTime = true): string {
@@ -284,8 +287,8 @@ export function nextRunsSentence(runs: readonly number[], now: number, zone: str
 }
 
 /**
- * The line under a schedule in the form: "First run at 18:30, in 2 hours. Then Thu 3 Dec and Thu 10 Dec."
- * For one that runs `once` it is "Runs on Thursday 3 December at 18:30." `until` is the "in 2 hours", from
+ * The line under a schedule in the form: "First run at 6:30 pm, in 2 hours. Then Thu Dec 3 and Thu Dec 10."
+ * For one that runs `once` it is "Runs on Thursday, December 3 at 6:30 pm." `until` is the "in 2 hours", from
  * the shared formatting. Nothing is planned for a cron that is off, so there it says "Once it is on, …".
  */
 export function firstRunsSentence(runs: readonly number[], now: number, zone: string, until?: string, once = runs.length === 1, on = true): string {

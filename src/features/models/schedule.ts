@@ -1,6 +1,6 @@
 /** When a cron runs, in the words of the Crons panel, for a table column: "Every 30 minutes", "Weekdays at 08:00". */
 
-import { readerTimeZone, scheduleInWords, scheduleOnTwoClocks, type Schedule } from '@/features/workspace/schedule';
+import { clockInWords, readerTimeZone, scheduleInWords, scheduleOnTwoClocks, wallTime, type Schedule } from '@/features/workspace/schedule';
 import type { CronSchedule } from './types';
 
 function scheduleOf({ kind, everyMs, expr, tz, at }: CronSchedule): Schedule | null {
@@ -12,12 +12,18 @@ function scheduleOf({ kind, everyMs, expr, tz, at }: CronSchedule): Schedule | n
 /** The gateway may start a run some minutes after its time, to spread runs out. */
 const SPREAD_MINUTES = 15;
 
+/** Minutes since midnight of a clock in words: `8:05 am` is 485. */
+function minutesOf(time: string): number {
+  const match = time.match(/^(\d{1,2}):(\d\d) ([ap]m)$/);
+  if (match === null) return Number.NaN;
+  return (Number(match[1]) % 12 + (match[3] === 'pm' ? 12 : 0)) * 60 + Number(match[2]);
+}
+
 /** Whether the next run falls on one of the clock times in `words` as a clock in `zone` shows it. */
 function fallsOn(words: string, nextRunAtMs: number, zone: string): boolean {
-  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-  const next = minutes(new Date(nextRunAtMs).toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }));
-  const times = words.match(/\d\d:\d\d/g) ?? [];
-  return times.length === 0 || times.some((time) => (next - minutes(time) + 1440) % 1440 <= SPREAD_MINUTES);
+  const next = minutesOf(clockInWords(wallTime(nextRunAtMs, zone)));
+  const times = (words.match(/\b\d{1,2}:\d\d [ap]m\b/g) ?? []).map(minutesOf).filter((minutes) => !Number.isNaN(minutes));
+  return times.length === 0 || Number.isNaN(next) || times.some((time) => (next - time + 1440) % 1440 <= SPREAD_MINUTES);
 }
 
 /**

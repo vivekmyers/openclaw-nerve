@@ -1,6 +1,7 @@
 /**
  * How Nerve writes times, days and durations. Pure: every `now` is an argument, and every clock is
- * the reader's own, with 24 hours. The words are English, like the rest of the app, so no locale
+ * the reader's own, with 12 hours and a small am or pm. The words are English, like the rest of the
+ * app, so no locale
  * can change their order. Counts and lists in sentences are in text/lists.ts.
  */
 
@@ -26,10 +27,11 @@ export function daysFrom(ts: number, now: number): number {
   return Math.round((startOfDay(ts) - startOfDay(now)) / (24 * HOUR));
 }
 
-/** A time of day: `08:05`. */
+/** A time of day: `8:05 am`. */
 export function formatClock(ts: number): string {
   const date = new Date(ts);
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const hours = date.getHours();
+  return `${hours % 12 || 12}:${pad(date.getMinutes())} ${hours < 12 ? 'am' : 'pm'}`;
 }
 
 /** A weekday: `Monday`, or `Mon`. */
@@ -38,17 +40,17 @@ export function formatWeekday(ts: number, form: 'long' | 'short' = 'long'): stri
   return form === 'short' ? name.slice(0, 3) : name;
 }
 
-/** A date: `23 November`, or `23 Nov`. The year follows only when it is not the year of `now`. */
+/** A date: `November 23`, or `Nov 23`. The year follows only when it is not the year of `now`. */
 export function formatDate(ts: number, now: number, form: 'long' | 'short' = 'long'): string {
   const date = new Date(ts);
   const month = MONTHS[date.getMonth()];
-  const year = date.getFullYear() === new Date(now).getFullYear() ? '' : ` ${date.getFullYear()}`;
-  return `${date.getDate()} ${form === 'short' ? month.slice(0, 3) : month}${year}`;
+  const year = date.getFullYear() === new Date(now).getFullYear() ? '' : `, ${date.getFullYear()}`;
+  return `${form === 'short' ? month.slice(0, 3) : month} ${date.getDate()}${year}`;
 }
 
-/** A day in full: `Monday 23 November`. */
+/** A day in full: `Monday, November 23`. */
 export function formatDay(ts: number, now: number): string {
-  return `${formatWeekday(ts)} ${formatDate(ts, now)}`;
+  return `${formatWeekday(ts)}, ${formatDate(ts, now)}`;
 }
 
 /** A day by its nearest name: `Today`, `Yesterday`, `Tomorrow`, else `Monday 23 November`. */
@@ -61,12 +63,12 @@ export function formatNearDay(ts: number, now: number): string {
   }
 }
 
-/** `07:57` on the day of `now`, otherwise `Sat 07:57`. For a time less than a week away. */
+/** `7:57 am` on the day of `now`, otherwise `Sat 7:57 am`. For a time less than a week away. */
 export function formatDayClock(ts: number, now: number): string {
   return daysFrom(ts, now) === 0 ? formatClock(ts) : `${formatWeekday(ts, 'short')} ${formatClock(ts)}`;
 }
 
-/** The short form for a narrow place: `07:57` today, `Tue 08:00` within a week, `30 Nov` beyond it. */
+/** The short form for a narrow place: `7:57 am` today, `Tue 8:00 am` within a week, `Nov 30` beyond it. */
 export function formatWhen(ts: number, now: number): string {
   return Math.abs(daysFrom(ts, now)) < 7 ? formatDayClock(ts, now) : formatDate(ts, now, 'short');
 }
@@ -113,9 +115,9 @@ export function durationInWords(ms: number): string {
 }
 
 /**
- * A time and, when it is near, how far off it is: `at 10:45, in 19 minutes`, `at 10:15, 11 minutes
- * ago`. More than an hour away it is only the time (`at 14:30`), and on another day the day comes
- * first (`tomorrow at 08:00`, `on Friday at 08:00`, `on 30 November at 09:00`).
+ * A time and, when it is near, how far off it is: `at 10:45 am, in 19 minutes`, `at 10:15 am, 11
+ * minutes ago`. More than an hour away it is only the time (`at 2:30 pm`), and on another day the
+ * day comes first (`tomorrow at 8:00 am`, `on Friday at 8:00 am`, `on November 30 at 9:00 am`).
  */
 export function timeInWords(ts: number, now: number): string {
   const clock = formatClock(ts);

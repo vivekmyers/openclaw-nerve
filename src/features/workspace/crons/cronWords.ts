@@ -74,9 +74,9 @@ export interface CronStanding {
   trouble: string | null;
 }
 
-/** "at 10:15", "yesterday at 08:00": a time without how far off it is. */
+/** "at 10:15 am", "yesterday at 8:00 am": a time without how far off it is. The tail `timeInWords` may add (", now", ", in 19 minutes", ", 11 minutes ago") comes off; a year with its comma in the date stays. */
 function moment(at: number, now: number): string {
-  return timeInWords(at, now).replace(/, .*$/, '');
+  return timeInWords(at, now).replace(/, now$|, in \d+ (?:second|minute|hour)s?$|, \d+ (?:second|minute|hour)s? ago$/, '');
 }
 
 const until = (at: number, now: number) => (at <= now ? 'now' : timeInWords(at, now));
