@@ -20,8 +20,8 @@ describe('the days of the strip', () => {
   });
 
   it('names a week by its Monday, also in January when that was last year', () => {
-    expect(weekWords('2026-12-28')).toBe('28 Dec');
-    expect(dayWords('2026-12-31', middayOf('2027-01-05')).full).toBe('Thursday 31 December 2026');
+    expect(weekWords('2026-12-28')).toBe('Dec 28');
+    expect(dayWords('2026-12-31', middayOf('2027-01-05')).full).toBe('Thursday, December 31, 2026');
   });
 
   it('moves only as far as a day needs that is not on it', () => {
@@ -34,9 +34,9 @@ describe('the days of the strip', () => {
   });
 
   it('calls near days by their names and others by their weekday', () => {
-    expect(dayWords('2026-11-23', NOW)).toEqual({ name: 'Today', date: '23 November', full: 'Monday 23 November' });
+    expect(dayWords('2026-11-23', NOW)).toEqual({ name: 'Today', date: 'November 23', full: 'Monday, November 23' });
     expect(dayWords('2026-11-22', NOW).name).toBe('Yesterday');
     expect(dayWords('2026-11-20', NOW).name).toBe('Friday');
-    expect(dayWords('2025-12-31', NOW)).toEqual({ name: 'Wednesday', date: '31 December 2025', full: 'Wednesday 31 December 2025' });
+    expect(dayWords('2025-12-31', NOW)).toEqual({ name: 'Wednesday', date: 'December 31, 2025', full: 'Wednesday, December 31, 2025' });
   });
 });

@@ -105,8 +105,8 @@ describe('the day', () => {
     await settle();
     expect(rows()).toEqual(['Inbox triage', 'Morning brief', 'Dependency audit']);
     expect(screen.getByRole('heading', { name: 'Inbox triage runs next' })).toBeVisible();
-    expect(screen.getByText('At 10:45, in 19 minutes.')).toBeVisible();
-    expect(within(rowOf('Morning brief')).getByText('Tue 08:00')).toBeVisible();
+    expect(screen.getByText('At 10:45 am, in 19 minutes.')).toBeVisible();
+    expect(within(rowOf('Morning brief')).getByText('Tue 8:00 am')).toBeVisible();
     expect(within(rowOf('Dependency audit')).getByRole('switch')).not.toBeChecked();
     expect(screen.queryByRole('button', { name: 'All crons' })).toBeNull();
   });
@@ -115,8 +115,8 @@ describe('the day', () => {
     const { rerender } = render(draw(cronsWith([triage])));
     await settle();
     const row = rowOf('Inbox triage');
-    expect(row).toHaveTextContent('Failed at 10:15. The mail server did not answer.');
-    expect(within(row).getByRole('img', { name: 'Failed at 10:15. It tries again at 10:45, in 19 minutes.' })).toBeVisible();
+    expect(row).toHaveTextContent('Failed at 10:15 am. The mail server did not answer.');
+    expect(within(row).getByRole('img', { name: 'Failed at 10:15 am. It tries again at 10:45 am, in 19 minutes.' })).toBeVisible();
     expect(within(row).getByRole('button', { name: 'Run Inbox triage now' })).toHaveAttribute('data-state', 'error');
     rerender(draw(cronsWith([cron('Inbox triage', {}, { nextRunAtMs: at('23T10:45'), lastRunAtMs: at('23T10:20'), lastStatus: 'ok' })])));
     expect(within(row).getByRole('button', { name: 'Run Inbox triage now' })).toHaveAttribute('data-state', 'off');
@@ -132,7 +132,7 @@ describe('the day', () => {
     ])));
     await settle();
     expect(rowOf('Well again')).not.toHaveTextContent('Failed');
-    expect(rowOf('Still failing')).toHaveTextContent('Failed at 07:00. check timed out.');
+    expect(rowOf('Still failing')).toHaveTextContent('Failed at 7:00 am. check timed out.');
     expect(within(rowOf('Still failing')).getByRole('button', { name: 'Run now' })).toHaveTextContent(/^Run$/);
   });
 
@@ -140,12 +140,12 @@ describe('the day', () => {
     render(draw(cronsWith([triage])));
     const before = screen.getByRole('button', { name: 'The day before' });
     fireEvent.click(before);
-    expect(screen.getByRole('button', { name: 'Showing Sunday 22 November' })).toHaveTextContent('Yesterday');
+    expect(screen.getByRole('button', { name: 'Showing Sunday, November 22' })).toHaveTextContent('Yesterday');
     for (let i = 0; i < 6; i += 1) fireEvent.click(before);
-    expect(screen.getByRole('button', { name: 'Showing Monday 16 November' })).toHaveTextContent('Mon 16 Nov');
+    expect(screen.getByRole('button', { name: 'Showing Monday, November 16' })).toHaveTextContent('Mon Nov 16');
     expect(before).toBeDisabled();
-    press('Showing Monday 16 November');
-    expect(screen.getByRole('button', { name: 'Showing Monday 23 November' })).toHaveTextContent('Today');
+    press('Showing Monday, November 16');
+    expect(screen.getByRole('button', { name: 'Showing Monday, November 23' })).toHaveTextContent('Today');
     for (let i = 0; i < 7; i += 1) press('The day after');
     expect(screen.getByRole('button', { name: 'The day after' })).toBeDisabled();
     await settle();
@@ -218,14 +218,14 @@ describe('two clocks', () => {
     vi.mocked(fetch).mockImplementation(async (url) => ({ ok: true, status: 200, json: async () => (url === '/api/server-info' ? { timezone: server } : { ok: true, result: { entries: [], partial: false, hasMore: false } }) }) as Response);
     render(draw(cronsWith([brief, triage])));
     await settle();
-    expect(rowOf('Morning brief')).toHaveTextContent('Weekdays at 08:00, server time');
+    expect(rowOf('Morning brief')).toHaveTextContent('Weekdays at 8:00 am, server time');
     // An interval is the same on every clock
     expect(rowOf('Inbox triage')).not.toHaveTextContent('server time');
     openRow('Morning brief');
-    expect(page().getByText(/^Weekdays at 08:00, server time\. Here that is \d\d:\d\d(?: the (?:day before|next day))?\.$/)).toBeVisible();
+    expect(page().getByText(/^Weekdays at 8:00 am, server time\. Here that is \d{1,2}:\d\d [ap]m(?: the (?:day before|next day))?\.$/)).toBeVisible();
     press('Edit');
     await settle();
-    expect(page().getByText(/Here that is \d\d:\d\d/)).toBeVisible();
+    expect(page().getByText(/Here that is \d{1,2}:\d\d [ap]m/)).toBeVisible();
   });
 });
 
@@ -277,9 +277,9 @@ describe('Run now', () => {
     const { rerender } = render(draw(cronsWith([live])));
     expect(screen.getByRole('heading', { name: '1 running' })).toBeVisible();
     expect(within(screen.getByRole('list', { name: 'Running crons' })).getByRole('listitem')).toHaveTextContent('Brief');
-    expect(screen.getByText('It started at 10:26.')).toBeVisible();
+    expect(screen.getByText('It started at 10:26 am.')).toBeVisible();
     rerender(draw(cronsWith([live], { started: { Brief: { at: at('23T10:26') } } })));
-    expect(screen.getByText('You started it at 10:26.')).toBeVisible();
+    expect(screen.getByText('You started it at 10:26 am.')).toBeVisible();
     await settle();
   });
 });
@@ -294,9 +294,9 @@ describe('one cron', () => {
     render(draw(cronsWith([triage], { fetchRuns: vi.fn(async () => history) })));
     openRow('Inbox triage');
     await settle();
-    for (const text of ['Sort the new mail.', 'Every 30 minutes', 'Next at 10:45, 11:15 and 11:45.', 'The result stays in Nerve', 'Usually 9s']) expect(page().getByText(text)).toBeVisible();
+    for (const text of ['Sort the new mail.', 'Every 30 minutes', 'Next at 10:45 am, 11:15 am and 11:45 am.', 'The result stays in Nerve', 'Usually 9s']) expect(page().getByText(text)).toBeVisible();
     expect(screen.getByText('Atlas runs it on its own. It stops after 30 seconds.')).toBeVisible();
-    expect(page().getByText('Failed at 10:15.')).toBeVisible();
+    expect(page().getByText('Failed at 10:15 am.')).toBeVisible();
   });
 
   it('opens the newest run when it failed, names who says what, and leads to its chat', async () => {
@@ -305,7 +305,7 @@ describe('one cron', () => {
     openRow('Inbox triage');
     await settle();
     expect(within(screen.getByRole('list', { name: 'What happened' })).getAllByRole('listitem').map((step) => step.textContent)).toEqual([
-      'Started10:15', 'Failed: Stopped after 30 seconds, its time limit30s', 'No result, so nothing was sent',
+      'Started10:15 am', 'Failed: Stopped after 30 seconds, its time limit30s', 'No result, so nothing was sent',
     ]);
     press('Open this run in the chat');
     expect(onOpenSession).toHaveBeenCalledWith('agent:atlas:cron:x:run:1');
@@ -318,7 +318,7 @@ describe('one cron', () => {
     const shown = () => screen.getAllByRole('button', { expanded: false }).filter((row) => row.classList.contains('cron-run-row')).length + screen.getAllByRole('button', { expanded: true }).length;
     expect(shown()).toBe(8);
     // The bar of a run that is not in the list yet
-    press(/^Sun 10:00, 9s/);
+    press(/^Sun 10:00 am, 9s/);
     expect(screen.getByRole('button', { expanded: true })).toHaveTextContent('Mail 10');
     expect(shown()).toBe(12);
     fireEvent.click(screen.getByRole('button', { expanded: true }));
@@ -344,7 +344,7 @@ describe('one cron', () => {
     fails = true;
     rerender(draw(cronsWith([{ ...brief, lastRun: new Date(at('23T10:00')).toISOString() }], { fetchRuns })));
     await settle();
-    expect(page().getByRole('button', { name: /08:00.*Three things/ })).toBeVisible();
+    expect(page().getByRole('button', { name: /8:00 am.*Three things/ })).toBeVisible();
     expect(page().getByText('Run history could not be read.')).toBeVisible();
   });
 
@@ -480,7 +480,7 @@ describe('a new cron', () => {
       schedule: { kind: 'cron', expr: '0 8 * * 1-5' }, payload: { kind: 'agentTurn', message: 'check my inbox. Then stop.' }, delivery: { mode: 'none' },
     });
     expect(openPageOf('crons')).toBe('made');
-    expect(tell).toHaveBeenCalledWith({ text: 'Created. First run on Tuesday 24 November at 08:00.' });
+    expect(tell).toHaveBeenCalledWith({ text: 'Created. First run on Tuesday, November 24 at 8:00 am.' });
   });
 
   it.each<[string | null, string | undefined]>([['agent:ops:desk', 'agent:ops:desk'], [null, undefined]])('leaves the agent to the gateway with the default chat %s', async (defaultSessionKey, sessionKey) => {
@@ -554,11 +554,11 @@ describe('a new cron', () => {
     expect(screen.queryByRole('heading', { name: 'With' })).toBeNull();
     typeIn('What the reminder says', 'The domain runs out on Friday.');
     choose('Once');
-    press('Wednesday 2 December');
+    press('Wednesday, December 2');
     typeIn('Time', '10');
     fireEvent.blur(screen.getByRole('textbox', { name: 'Time' }));
     expect(screen.getByRole('textbox', { name: 'Time' })).toHaveValue('10:00');
-    expect(screen.getByText('Runs on Wednesday 2 December at 10:00.')).toBeVisible();
+    expect(screen.getByText('Runs on Wednesday, December 2 at 10:00 am.')).toBeVisible();
     // The date is the reader's own, so there is no zone to pick
     expect(screen.queryByRole('button', { name: /^Time zone/ })).toBeNull();
     press('Create cron');
@@ -575,7 +575,7 @@ describe('a new cron', () => {
     choose('Expression');
     const field = screen.getByRole('textbox', { name: 'Cron expression' });
     expect(field).toHaveValue('0 8 * * 1-5');
-    expect(screen.getByText('Weekdays at 08:00')).toBeVisible();
+    expect(screen.getByText('Weekdays at 8:00 am')).toBeVisible();
     fireEvent.change(field, { target: { value: '0 25 * * *' } });
     expect(screen.getByText('“25” does not work as the hour. Use 0 to 23.')).toBeVisible();
     expect(field).toBeInvalid();
@@ -592,7 +592,7 @@ describe('a new cron', () => {
     const count = screen.getByRole('textbox', { name: 'How many' });
     fireEvent.keyDown(count, { key: 'ArrowDown' });
     expect(count).toHaveValue('29');
-    expect(screen.getByText(/^First run at 10:55, in 29 minutes\. Then 11:24 and 11:53\.$/)).toBeVisible();
+    expect(screen.getByText(/^First run at 10:55 am, in 29 minutes\. Then 11:24 am and 11:53 am\.$/)).toBeVisible();
     press('2 h');
     expect(screen.getByRole('button', { name: 'Unit: hours' })).toBeVisible();
   });
@@ -670,14 +670,14 @@ it('says on its page at what time the gateway plans a run that the schedule does
   });
   render(draw(cronsWith([nightly(at('24T00:05'))])));
   openRow('Nightly');
-  expect(page().getByText('Every day at 23:00')).toBeVisible();
-  expect(page().getByText('Next tomorrow at 00:05.')).toBeVisible();
+  expect(page().getByText('Every day at 11:00 pm')).toBeVisible();
+  expect(page().getByText('Next tomorrow at 12:05 am.')).toBeVisible();
   cleanup();
   resetPages();
   sessionStorage.clear();
   render(draw(cronsWith([nightly(at('23T23:00'))])));
   openRow('Nightly');
-  expect(page().getByText('Next today, tomorrow and Wed 25 Nov.')).toBeVisible();
+  expect(page().getByText('Next today, tomorrow and Wed Nov 25.')).toBeVisible();
 });
 
 describe('an edit', () => {
@@ -870,12 +870,12 @@ describe('an edit', () => {
     expect(saved(crons)).toEqual([[{ name: 'Renamed' }, 'r1']]);
 
     press('Edit');
-    typeIn('Time', '14:00');
+    typeIn('Time', '2:00 pm');
     expect(page().getByText('Pick a day.')).toBeVisible();
     press('Save');
     await settle();
     expect(saved(crons)).toHaveLength(1);
-    const day = page().getAllByRole('button', { name: /^\w+day \d+ \w+/ }).filter((button) => !button.hasAttribute('disabled')).at(-1)!;
+    const day = page().getAllByRole('button', { name: /^\w+day, \w+ \d+/ }).filter((button) => !button.hasAttribute('disabled')).at(-1)!;
     fireEvent.click(day);
     press('Save');
     await settle();
@@ -905,13 +905,13 @@ describe('without a connection, and on a smaller gateway', () => {
     expect(page().getByText('Run history is not available on this gateway.')).toBeVisible();
     expect(page().queryByText('No runs yet.')).toBeNull();
     // What the list knows is still said
-    expect(page().getByText('Ran at 08:00.')).toBeVisible();
+    expect(page().getByText('Ran at 8:00 am.')).toBeVisible();
   });
 
 
   it('stays readable, with the state in place of the headline', async () => {
     render(draw(cronsWith([triage]), { since: at('23T10:24') }));
-    expect(screen.getByRole('heading', { name: 'Not connected since 10:24' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Not connected since 10:24 am' })).toBeVisible();
     expect(within(rowOf('Inbox triage')).getByRole('switch')).toHaveAttribute('aria-disabled', 'true');
     openRow('Inbox triage');
     expect(screen.getByRole('heading', { name: 'Inbox triage', level: 2 })).toBeVisible();
