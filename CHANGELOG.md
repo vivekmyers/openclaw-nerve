@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Workboard integration:** the dashboard can read and control OpenClaw Workboard cards through new `/api/workboard` routes — list boards and cards, create, patch, move, reassign the owner agent and comment. The routes proxy the Gateway's Workboard RPC; on a Gateway without the plugin they answer the shared `gateway_unsupported` body (200 for reads, 501 for actions)
 - **Task triage:** a board with a `triage` config block auto-assigns unassigned cards to agents by ordered rules (with veto guards) and labels exact-duplicate titles `triage:duplicate-of:<id>`; a `POST /api/kanban/triage/sweep` plans the same for existing cards and applies on request. Every change lands as a card note that says how to undo it
 - **Composer references:** type `@` to find an agent by name or ID, or `/` for a command. Known agent references and commands appear as editable pills. Picking one does not send the message; mentions stay as text in the current conversation and do not notify or route to another agent
 - The top bar counts for the whole fleet: how many wait on you, failed and work. The first opens the Desk, the others the agents they count. No other place repeats these numbers
