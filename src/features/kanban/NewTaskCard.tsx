@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { X } from 'lucide-react';
-import { AgentKeyButton, KeyWordButton } from '@/components/ui/AgentKey';
+import { AgentKey, KeyWordButton } from '@/components/ui/AgentKey';
 import { Button } from '@/components/ui/button';
 import { ChipButton } from '@/components/ui/Chip';
 import { ToolButton } from '@/components/ui/ToolButton';
@@ -8,6 +8,7 @@ import type { KnownAgent } from '@/features/sessions/useAgents';
 import { useChanges } from '@/features/workspace/panel';
 import { assigneeValue, canHoldTasks } from './lib/people';
 import { reasonWords } from './lib/moves';
+import { recommendedAgents } from './lib/recommendedAgents';
 import type { CreateTaskPayload } from './lib/taskRequests';
 import './board.css';
 
@@ -50,6 +51,9 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
   const images = useMemo(() => draft.images ?? [], [draft.images]);
   const previews = useMemo(() => images.map((file) => URL.createObjectURL(file)), [images]);
   useEffect(() => () => { previews.forEach((url) => URL.revokeObjectURL(url)); }, [previews]);
+  const [showAllAgents, setShowAllAgents] = useState(false);
+  const suggestions = recommendedAgents(holders, draft.title, draft.who);
+  const shownAgents = showAllAgents ? holders : suggestions;
   const [adding, setAdding] = useState(false);
   const [failed, setFailed] = useState('');
   const field = useRef<HTMLInputElement>(null);
@@ -154,10 +158,12 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
       {failed && <p id="new-task-failed" role="alert" className="type-small text-red-text">{failed}</p>}
       <div className="new-task-bar">
         <div role="group" aria-label="Who does it" className="flex flex-wrap gap-[0.2667rem]">
-          {holders.map((agent) => {
+          <span className="type-small text-muted-foreground self-center">{showAllAgents ? 'All agents' : draft.title.trim() ? 'Suggested' : 'Assign to'}</span>
+          {shownAgents.map((agent) => {
             const value = assigneeValue(agent.id);
-            return <AgentKeyButton key={agent.id} name={agent.name} letters={agent.letters} agentId={agent.id} picked={draft.who === value} onClick={() => change({ who: draft.who === value ? '' : value })} />;
+            return <ChipButton key={agent.id} picked={draft.who === value} onClick={() => change({ who: draft.who === value ? '' : value })}><AgentKey name={agent.name} letters={agent.letters} agentId={agent.id} size={22} decorative />{agent.name}</ChipButton>;
           })}
+          {holders.length > suggestions.length && <KeyWordButton picked={showAllAgents} aria-expanded={showAllAgents} onClick={() => setShowAllAgents(!showAllAgents)}>{showAllAgents ? 'Fewer agents' : 'All agents'}</KeyWordButton>}
           <KeyWordButton picked={draft.who === 'operator'} onClick={() => change({ who: draft.who === 'operator' ? '' : 'operator' })}>You</KeyWordButton>
         </div>
         <ChipButton picked={draft.high} aria-label="High priority" onClick={() => change({ high: !draft.high })}>High</ChipButton>
