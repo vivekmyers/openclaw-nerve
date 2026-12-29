@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Workboard integration:** the dashboard can read and control OpenClaw Workboard cards through new `/api/workboard` routes — list boards and cards, create, patch, move, reassign the owner agent and comment. The routes proxy the Gateway's Workboard RPC; on a Gateway without the plugin they answer the shared `gateway_unsupported` body (200 for reads, 501 for actions)
 - Agent keys show the icon or emoji configured in OpenClaw, with letters when none is available. Identity artwork stays separate from the agent's working, waiting or failed status
 - The top bar counts for the whole fleet: how many wait on you, failed and work. The first opens the Desk, the others the agents they count. No other place repeats these numbers
 - **Desk:** what waits longest and matters most stands large, with everything needed to decide; the rest are rows with one button each. Three or more of a kind from one agent are one row with one button for all. An action takes effect at once, is sent after 6 seconds and can be undone until then. Later sets something aside for an hour, until this evening, until tomorrow or until it changes. What arrives while you read waits behind "2 new". `v` opens a chat beside the list, `h` is Later and `e` is Dismiss
