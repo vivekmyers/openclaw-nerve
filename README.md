@@ -75,7 +75,8 @@ Charts, diffs, previews, syntax-highlighted code, structured tool rendering, and
 - **Talk to your agent by voice** and hear it answer back naturally
 - **Browse and edit the workspace live** while the conversation is still happening
 - **Watch cron runs as separate sessions** instead of treating automation like a black box
-- **Delegate work onto a kanban board** and review what came back
+- **Follow Workboard tasks** in the full Tasks view or the side panel. Both open Workboard by default when available. Pick a board to see unfinished work, live status and assigned agents' avatars. Turn on **Done** to include finished tasks
+- **Delegate work on the local Nerve board** and review what came back. Choose **Nerve** in Tasks to use this editable board separately from the read-only Workboard view
 - **Ask for a chart** and get a real chart, not a code block pretending to be one
 - **View Google Maps inline** when an agent sends a Maps embed link
 - **Get diagrams, math and collapsible sections** in replies, and clickable workspace file paths
