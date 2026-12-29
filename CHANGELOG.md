@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Highlights
 
-**One look for all of Nerve.** Every screen is drawn anew on one sheet with thin rules. Color only says who has to act: blue works or is picked, orange waits for you, red failed. The main button is blue, an agent is a letter on a key, and the words are plain. Night, Daylight, Workbench Night and Workbench Paper now have the same layout, each in its own colors.
+**One look for all of Nerve.** Night, Daylight, Workbench Night and Workbench Paper share native-style typography, calm surfaces, softer controls and a consistent layout. Color still says who has to act: blue works or is picked, orange waits for you, red failed. Saved theme, font and text-size choices stay yours.
 
 **Act where you are.** Questions and commands open inside the message box, on the Desk and on a task's page. Notes, cron schedules, task titles and agent files are changed where you read them, and most actions show Undo for 6 seconds.
 
@@ -36,6 +36,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The Desk and chat share matte layered surfaces, compact 48px chrome, inset rounded navigation selections and a rounded two-row composer. Workbench Night and the system font remain the defaults
+- **Appearance:** six more themes (Nord, Dracula, Catppuccin Mocha, Tokyo Night, GitHub Light and Solarized Light) and eight more fonts (Inter, DM Sans, IBM Plex Sans, Source Sans 3, Lora, Source Serif 4, Fira Code and IBM Plex Mono)
 - **Conversation:** what you asked is the heading of a turn and the answer is plain text under it. The work behind an answer is one line, such as "Read signup.ts, changed 2 files", that opens to its steps, and each step to its result. A running turn shows its steps, or the agent's plan, with the tool in use beside the current one. An unfinished plan stays with its turn as one line, marked Paused; the card above the chat is gone
 - **Message box:** whatever the agent needs opens inside it, one thing at a time: a question with its options, a command to allow, a task to review, a failed run. Allow once waits until you have seen the end of the command. The box is as wide as the transcript, with the field on top and one row of tools under it, now with model and effort. Stop stands beside Send, which keeps its place. The equalizer that runs while an agent works fills the whole width of the chat behind it. A failed run can be dismissed there, and one you marked as seen on the Desk is not told again in the chat or the list of agents
 - **A press counts only for what stood there.** When the next command, question or button comes up under your pointer, the first 0.8 seconds, the second press of a double-click and a held key decide nothing
