@@ -14,6 +14,7 @@ import { KanbanBoard } from './KanbanBoard';
 import { KanbanHeader } from './KanbanHeader';
 import { NewTaskCard } from './NewTaskCard';
 import { WorkboardView } from './WorkboardView';
+import { WorkboardSection } from './WorkboardSection';
 import { NO_FILTERS, type KanbanFilters } from './hooks/useKanban';
 import { useProposals } from './hooks/useProposals';
 import { useTaskBoard } from './hooks/useTaskBoard';
@@ -193,6 +194,7 @@ function NerveBoard({
         taskTitles={taskTitles}
         highlightProposalId={initialProposalId}
       />
+      <WorkboardSection agents={agents} />
       {error && rows.length > 0 && (
         <p role="alert" className="board-note type-small">
           Showing the last available tasks. {error}{' '}

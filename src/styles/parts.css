@@ -1139,6 +1139,17 @@ html[data-theme="light"] {
     height: calc(14 * var(--u));
     color: var(--color-muted-foreground);
   }
+  /* Native <select>: draw the chevron ourselves so it sits inside the padding, not on the border. */
+  select.select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-inline-end: calc(34 * var(--u));
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b93a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right calc(11 * var(--u)) center;
+    background-size: calc(14 * var(--u)) calc(14 * var(--u));
+    text-overflow: ellipsis;
+  }
   .select:disabled {
     cursor: default;
     opacity: 0.42;
