@@ -13,6 +13,8 @@
  */
 
 import { Hono, type Context } from 'hono';
+import { dispatcher, makeDispatchTick } from '../lib/kanban-dispatch.js';
+import { config as dispatchConfig } from '../lib/config.js';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -1845,7 +1847,18 @@ class DuplicateExecutionError extends Error {
 }
 
 /** Starts the agent of a task that waits in Backlog or To do. The launch itself goes on in the background. */
-async function startTaskRun(store: ReturnType<typeof getKanbanStore>, id: string, seen: z.infer<typeof executeSchema>): Promise<KanbanTask> {
+export function startNativeDispatch() {
+  const since = Number(process.env.NERVE_KANBAN_AUTO_SINCE);
+  if (!Number.isSafeInteger(since) || since <= 0) return;
+  const store = getKanbanStore();
+  const tick = makeDispatchTick(() => store.dispatchQueue(since), async () => {
+    const res = await fetch(new URL('/readyz', dispatchConfig.gatewayUrl), { signal: AbortSignal.timeout(3000), redirect: 'error' });
+    return res.ok && (await res.json() as { ready?: boolean }).ready === true && !await missingForRun();
+  }, task => startTaskRun(store, task.id, { version: task.version, creationId: task.creationId }, dispatcher));
+  return setInterval(() => void tick().catch(err => console.warn('[kanban] dispatch deferred:', err instanceof Error ? err.message : err)), 15000).unref();
+}
+
+async function startTaskRun(store: ReturnType<typeof getKanbanStore>, id: string, seen: z.infer<typeof executeSchema>, actor = 'operator'): Promise<KanbanTask> {
   const { task: started, fallbackLaunch } = await withMutex<StartedTask>(`kanban-execute:${id}`, async () => {
     const existing = await store.getTask(id);
     if (existing.status === 'in-progress') {
@@ -1904,7 +1917,7 @@ async function startTaskRun(store: ReturnType<typeof getKanbanStore>, id: string
         model: persistedModel,
         thinking: persistedThinking,
       },
-      'operator',
+      actor,
     );
     // From the task the run starts on, so a note that landed while this request waited is in it
     const prompt = buildKanbanTaskPrompt(task);

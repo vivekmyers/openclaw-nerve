@@ -10,6 +10,7 @@
  * @module
  */
 
+import { candidates, dispatcher } from './kanban-dispatch.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -675,6 +676,10 @@ export class KanbanStore {
     return page.result!;
   }
 
+  async dispatchQueue(since: number): Promise<KanbanTask[]> {
+    return this.withStore(async () => candidates((await this.readSnapshot()).data.tasks, since));
+  }
+
   async runningTasks(): Promise<KanbanTask[]> {
     return this.withStore(async () => {
       const { data } = await this.readSnapshot();
@@ -1140,6 +1145,10 @@ export class KanbanStore {
 
       if ((options?.version !== undefined && task.version !== options.version)
         || (options?.creationId !== undefined && (task.creationId ?? null) !== options.creationId)) {
+        throw new VersionConflictError(task.version, task);
+      }
+
+      if (actor === dispatcher && !candidates(data.tasks, Number(process.env.NERVE_KANBAN_AUTO_SINCE)).includes(task)) {
         throw new VersionConflictError(task.version, task);
       }
 
