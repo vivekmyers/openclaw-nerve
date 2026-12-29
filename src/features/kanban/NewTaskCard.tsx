@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { X } from 'lucide-react';
 import { AgentKeyButton, KeyWordButton } from '@/components/ui/AgentKey';
 import { Button } from '@/components/ui/button';
 import { ChipButton } from '@/components/ui/Chip';
@@ -17,6 +18,14 @@ interface Draft {
   /** An assignee as a task keeps it, or nothing for nobody. */
   who: string;
   high: boolean;
+  /** Screenshots pasted or dropped on the card, attached once the task exists. */
+  images: File[];
+}
+
+/** Only images, so pasted text still goes into the title. */
+function imagesOf(list: FileList | null | undefined): File[] {
+  if (!list) return [];
+  return Array.from(list).filter((file) => file.type.startsWith('image/'));
 }
 
 // What was typed stays for the next look, until it was added or cancelled
@@ -26,8 +35,8 @@ interface NewTaskCardProps {
   agents: readonly KnownAgent[];
   /** The agent whose chat is open is picked at first. */
   agentId?: string | null;
-  /** Creates the task. When it fails, the reason is shown here and the words stay. */
-  onAdd: (task: Omit<CreateTaskPayload, 'status'>) => Promise<void>;
+  /** Creates the task, then attaches the images. When it fails, the reason is shown here and the words stay. */
+  onAdd: (task: Omit<CreateTaskPayload, 'status'>, images?: readonly File[]) => Promise<void>;
   onClose: () => void;
 }
 
@@ -36,8 +45,11 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
   const changes = useChanges();
   const holders = agents.filter(canHoldTasks);
   const [draft, setDraft] = useState<Draft>(() => kept ?? {
-    title: '', who: holders.some((agent) => agent.id === agentId) ? assigneeValue(agentId ?? '') : '', high: false,
+    title: '', who: holders.some((agent) => agent.id === agentId) ? assigneeValue(agentId ?? '') : '', high: false, images: [],
   });
+  const images = useMemo(() => draft.images ?? [], [draft.images]);
+  const previews = useMemo(() => images.map((file) => URL.createObjectURL(file)), [images]);
+  useEffect(() => () => { previews.forEach((url) => URL.revokeObjectURL(url)); }, [previews]);
   const [adding, setAdding] = useState(false);
   const [failed, setFailed] = useState('');
   const field = useRef<HTMLInputElement>(null);
@@ -77,7 +89,7 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
     setAdding(true);
     setFailed('');
     try {
-      await onAdd({ title, ...(draft.who ? { assignee: draft.who } : {}), ...(draft.high ? { priority: 'high' as const } : {}) });
+      await onAdd({ title, ...(draft.who ? { assignee: draft.who } : {}), ...(draft.high ? { priority: 'high' as const } : {}) }, images);
       kept = null;
       if (open.current) onClose();
     } catch (err) {
@@ -85,6 +97,18 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
       setFailed(`The task was not added. ${reasonWords(err)}`);
       setAdding(false);
     }
+  };
+  const takeImages = (files: File[]) => {
+    if (files.length === 0) return false;
+    setFailed('');
+    change({ images: [...images, ...files] });
+    return true;
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    if (takeImages(imagesOf(event.clipboardData?.files))) event.preventDefault();
+  };
+  const onDrop = (event: DragEvent) => {
+    if (takeImages(imagesOf(event.dataTransfer?.files))) event.preventDefault();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
@@ -99,7 +123,7 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
   };
 
   return (
-    <div ref={card} className="new-task surface-plate" role="group" aria-label="New task" data-owns-escape="" onKeyDown={onKeyDown}>
+    <div ref={card} className="new-task surface-plate" role="group" aria-label="New task" data-owns-escape="" onKeyDown={onKeyDown} onPaste={onPaste} onDragOver={(event) => { if (event.dataTransfer?.types?.includes('Files')) event.preventDefault(); }} onDrop={onDrop}>
       <input
         ref={field}
         className="new-task-title"
@@ -112,6 +136,21 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
         value={draft.title}
         onChange={(event) => { setFailed(''); change({ title: event.target.value }); }}
       />
+      {images.length > 0 && (
+        <div className="new-task-images" role="group" aria-label="Images for this task">
+          {images.map((file, index) => (
+            <figure key={previews[index]} className="relative">
+              <img src={previews[index]} alt={file.name || 'Pasted image'} className="max-h-[4.8rem] max-w-[9.6rem] rounded-[0.4rem] border border-border" />
+              <ToolButton
+                icon={X}
+                label={`Remove ${file.name || 'image'}`}
+                className="absolute -right-[0.5333rem] -top-[0.5333rem]"
+                onClick={() => change({ images: images.filter((_, at) => at !== index) })}
+              />
+            </figure>
+          ))}
+        </div>
+      )}
       {failed && <p id="new-task-failed" role="alert" className="type-small text-red-text">{failed}</p>}
       <div className="new-task-bar">
         <div role="group" aria-label="Who does it" className="flex flex-wrap gap-[0.2667rem]">

@@ -405,6 +405,12 @@
     color: var(--color-muted-foreground);
     opacity: 1;
   }
+  .new-task-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(10 * var(--u));
+    margin-top: calc(10 * var(--u));
+  }
   .new-task-bar {
     display: flex;
     flex-wrap: wrap;
