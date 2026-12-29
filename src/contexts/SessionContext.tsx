@@ -93,7 +93,7 @@ function readStoredOpenSession(): string {
   }
 }
 const SESSIONS_SPAWNED_LIMIT = 500;
-
+const CHILD_READ_CONCURRENCY = 4;
 
 // A complete page of roots alone doesn't prove the gateway lists children.
 // Only the primary page can prove completeness. Include hidden cron rows
@@ -321,9 +321,48 @@ interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+// One pool per authenticated connection. Only spawnedBy varies: the method
+// and child page limit are fixed. Settled replies are never cached.
+class ChildReads {
+  private pending = new Map<string, { through: number; result: Promise<Session[] | null> }>();
+  private waiting: (() => void)[] = [];
+  private active = 0;
+  private snapshot = 0;
+
+  beginSnapshot() {
+    const started = ++this.snapshot;
+    return (root: string, load: () => Promise<Session[] | null>) => {
+      const prior = this.pending.get(root);
+      if (prior && prior.through >= started) return prior.result;
+
+      // A queued read is fresh for every waiter. Once sent it can only
+      // serve snapshots already begun, never a later post-write refresh.
+      const flight = {
+        through: Infinity,
+        result: Promise.resolve().then(async (): Promise<Session[] | null> => {
+          if (this.active < CHILD_READ_CONCURRENCY) this.active++;
+          else await new Promise<void>(resume => this.waiting.push(resume));
+          flight.through = this.snapshot;
+          try {
+            return await load();
+          } finally {
+            if (this.pending.get(root) === flight) this.pending.delete(root);
+            const next = this.waiting.shift();
+            if (next) next();
+            else this.active--;
+          }
+        }),
+      };
+      this.pending.set(root, flight);
+      return flight.result;
+    };
+  }
+}
+
 function newRosterConnection(subscribePending = false) {
   return {
     subscribePending,
+    children: undefined as ChildReads | undefined,
     seq: null as number | null,
     dirty: false,
     timer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -596,15 +635,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const mergeSessionLists = useCallback((primary: Session[], supplemental: Session[]): Session[] => {
-    if (supplemental.length === 0) return primary;
+  const mergeSessionLists = useCallback((primary: Session[], pages: (Session[] | null)[]): Session[] => {
+    if (!pages.some(page => page?.length)) return primary;
     const merged = [...primary];
     const seen = new Set(primary.map(getSessionKey));
-    for (const session of supplemental) {
-      const key = getSessionKey(session);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      merged.push(session);
+    for (const page of pages) {
+      if (!page) continue;
+      for (const session of page) {
+        const key = getSessionKey(session);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        merged.push(session);
+      }
     }
     return merged;
   }, []);
@@ -999,6 +1041,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   ): Promise<{ rows: Session[]; discoveryFailed: boolean } | null> => {
     if (connectionState !== 'connected') return null;
     const connection = roster.current;
+    const readChild = (connection.children ??= new ChildReads()).beginSnapshot();
     try {
       const hidden = fetchHiddenCronSessions(24 * 60, FULL_SESSIONS_LIMIT);
       const params = { limit: FULL_SESSIONS_LIMIT };
@@ -1025,7 +1068,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       const commit = openListedRoom?.(res.sessions);
       if (commit && !await commit) return null;
-      const baseSessions = mergeSessionLists(res.sessions, await hidden);
+      const baseSessions = mergeSessionLists(res.sessions, [await hidden]);
       if (connection !== roster.current) return null;
       // Writes, missing-session events and explicit refreshes still discover
       // children independently, even when the gateway reports a complete page.
@@ -1045,7 +1088,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Keep active child sessions visible even when the full sessions.list
       // result lags behind the recent spawn/discovery flow.
       const spawnedSessionLists = await Promise.all(
-        [...spawnedByRoots].map(async (rootSessionKey) => {
+        Array.from(spawnedByRoots, rootSessionKey => readChild(rootSessionKey, async () => {
+          if (connection !== roster.current) return null;
           try {
             const spawnedRes = await rpc('sessions.list', { spawnedBy: rootSessionKey, limit: SESSIONS_SPAWNED_LIMIT }) as SessionsListResponse;
             return Array.isArray(spawnedRes?.sessions) ? spawnedRes.sessions : null;
@@ -1053,14 +1097,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             console.debug('[SessionContext] Failed to fetch spawned sessions for root:', rootSessionKey, err);
             return null;
           }
-        }),
+        })),
       );
+      if (connection !== roster.current) return null;
 
       return {
-        rows: spawnedSessionLists.reduce<Session[]>(
-          (acc, children) => children ? mergeSessionLists(acc, children) : acc,
-          baseSessions,
-        ),
+        rows: mergeSessionLists(baseSessions, spawnedSessionLists),
         discoveryFailed: spawnedSessionLists.includes(null),
       };
     } catch (err) {
@@ -1841,7 +1883,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       roster.current = newRosterConnection();
       invalidateRefreshes();
     };
-  }, [connectionState, connectionEpoch, supportsRoster, subscribeRoster, invalidateRefreshes]);
+  }, [connectionState, connectionEpoch, viewerEpoch, supportsRoster, subscribeRoster, invalidateRefreshes]);
 
   // Drops sessions the gateway no longer has: their rows, pins and unread marks, and the current
   // session when it was one of them.

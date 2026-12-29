@@ -210,10 +210,10 @@ describe('the page of a task', () => {
     const { user } = await open([task('a', { assignee: 'agent:ada' }), inReview()]);
     await openTask(user, 'Task a');
     const parts = () => within(page()).getAllByRole('heading', { level: 3 }).map((one) => one.textContent);
-    expect(parts()).toEqual(['Asked', 'Waits for', 'Details']);
+    expect(parts()).toEqual(['Asked', 'Images', 'Waits for', 'Details']);
     expect(within(page()).getByText('Nobody is on it yet.')).toBeInTheDocument();
     await openTask(user, 'Task r');
-    await waitFor(() => expect(parts()).toEqual(['Asked', 'Result', 'Your call', 'Details']));
+    await waitFor(() => expect(parts()).toEqual(['Asked', 'Images', 'Result', 'Your call', 'Details']));
     expect(within(page()).getByText('Ada is waiting for your review.')).toBeInTheDocument();
   });
 

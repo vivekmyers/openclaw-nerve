@@ -18,10 +18,12 @@ interface AskedPartProps {
   draft: TaskDraft['asked'];
   onDraft: (draft: TaskDraft['asked']) => void;
   onSave: (text: string, base: string) => Promise<EditResult>;
+  /** A pasted image is attached to the task instead of the box taking its pixels. */
+  onAttachImages?: (files: File[]) => void;
 }
 
 /** What is asked. While it can change, a press opens it where it stands, and Enter saves it. */
-export function AskedPart({ task, open, draft, onDraft, onSave }: AskedPartProps) {
+export function AskedPart({ task, open, draft, onDraft, onSave, onAttachImages }: AskedPartProps) {
   const changes = useChanges();
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState<{ words: string; theirs?: string } | null>(null);
@@ -94,6 +96,12 @@ export function AskedPart({ task, open, draft, onDraft, onSave }: AskedPartProps
             readOnly={saving}
             value={draft.text}
             onChange={(event) => onDraft({ text: event.target.value, base: draft.base })}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
+              if (files.length === 0 || !onAttachImages) return;
+              event.preventDefault();
+              onAttachImages(files);
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (event.key === 'Enter' && !event.shiftKey) {

@@ -375,6 +375,94 @@ describe('SessionContext', () => {
       expect(rpcMock.mock.calls.filter(([m]) => m === 'sessions.list')).toHaveLength(1);
     });
 
+    it('shares overlapping child discovery, bounds RPCs, and retains children outside the first page', async () => {
+      const roots = Array.from({ length: 12 }, (_, i) => ({ key: `agent:ops${i}:main` }));
+      const requested: string[] = [];
+      let active = 0;
+      let peak = 0;
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      render(<SessionProvider><SessionLabels /><SessionRefreshProbe /></SessionProvider>);
+      await tick();
+      rpcMock.mockImplementation(async (method, params) => {
+        if (method !== 'sessions.list') return {};
+        const root = params.spawnedBy;
+        if (!root) return { sessions: roots, hasMore: true };
+        requested.push(root);
+        peak = Math.max(peak, ++active);
+        await gate;
+        active--;
+        return { sessions: [{ key: root.replace(':main', ':subagent:child'), spawnedBy: root }] };
+      });
+      act(() => {
+        screen.getByTestId('refresh-sessions').click();
+        screen.getByTestId('refresh-sessions').click();
+      });
+      await tick();
+      expect(active).toBeGreaterThan(0);
+      release();
+      await tick();
+      expect(peak).toBeLessThanOrEqual(4);
+      expect(requested.sort()).toEqual(roots.map(root => root.key).sort());
+      expect(screen.getAllByText(/:subagent:child$/)).toHaveLength(roots.length);
+    });
+
+    it('never treats a child read sent before a new refresh as post-write evidence', async () => {
+      render(<SessionProvider><SessionLabels /><SessionRefreshProbe /></SessionProvider>);
+      await tick();
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let sent = false;
+      rpcMock.mockImplementation(async (method, params) => {
+        if (method !== 'sessions.list') return {};
+        if (!params.spawnedBy) return { sessions: [row] };
+        if (sent) return { sessions: [{ key: 'agent:main:subagent:new', spawnedBy: key }] };
+        sent = true;
+        await gate;
+        return { sessions: [] };
+      });
+      act(() => screen.getByTestId('refresh-sessions').click());
+      await tick();
+      expect(sent).toBe(true);
+      act(() => screen.getByTestId('refresh-sessions').click());
+      await tick();
+      release();
+      await tick();
+      expect(screen.getByText('agent:main:subagent:new')).toBeInTheDocument();
+    });
+
+    it('drops queued child reads on viewer change without blocking the next viewer', async () => {
+      let viewerEpoch = 1;
+      mockUseGateway.mockImplementation(() => ({
+        connectionState: 'connected', viewerEpoch, rpc: rpcMock, subscribe: subscribeMock, methods,
+      }));
+      const roots = Array.from({ length: 10 }, (_, i) => ({ key: `agent:ops${i}:main` }));
+      const old = { sessions: roots, hasMore: true };
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const requested: string[] = [];
+      rpcMock.mockImplementation(async (method, params) => {
+        if (method === 'sessions.subscribe') return { subscribed: true, list: viewerEpoch === 1 ? old : { sessions: [roots[0]] } };
+        if (method !== 'sessions.list') return {};
+        if (viewerEpoch === 1) {
+          await gate;
+          return { sessions: [{ key: 'agent:ops0:subagent:private' }] };
+        }
+        requested.push(params.spawnedBy);
+        return { sessions: [{ key: 'agent:ops0:subagent:current' }] };
+      });
+      const { rerender } = render(<SessionProvider><SessionLabels /></SessionProvider>);
+      await tick();
+      viewerEpoch++;
+      rerender(<SessionProvider><SessionLabels /></SessionProvider>);
+      await tick();
+      expect(screen.getByText('agent:ops0:subagent:current')).toBeInTheDocument();
+      release();
+      await tick();
+      expect(requested).toEqual([roots[0].key]);
+      expect(screen.queryByText('agent:ops0:subagent:private')).not.toBeInTheDocument();
+    });
+
     it('resubscribes across batched connection switches even with the same methods and key', async () => {
       let connectionEpoch = 1;
       mockUseGateway.mockImplementation(() => ({

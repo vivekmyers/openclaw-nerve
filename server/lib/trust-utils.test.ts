@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { LOOPBACK_RE, getRealClientIp, isRequestTrusted, canInjectGatewayToken } from './trust-utils.js';
+import { LOOPBACK_RE, getRealClientIp, isRequestTrusted, canInjectGatewayToken, isTrustedTailscaleUser } from './trust-utils.js';
 import { config } from './config.js';
 
 vi.mock('./config.js', () => ({
@@ -200,6 +200,39 @@ describe('trust-utils', () => {
     it('returns false if request is not trusted', () => {
       const req = { socket: { remoteAddress: '8.8.8.8' }, headers: {} };
       expect(canInjectGatewayToken(req)).toBe(false);
+    });
+  });
+
+  describe('isTrustedTailscaleUser', () => {
+    const tsReq = (over: Record<string, unknown> = {}) => ({
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { 'x-forwarded-for': '100.101.102.103', 'tailscale-user-login': 'Owner@Example.com' },
+      ...over,
+    });
+    beforeEach(() => { process.env.NERVE_TRUSTED_TAILSCALE_USERS = 'owner@example.com'; });
+
+    it('trusts an allowlisted login forwarded by local Tailscale Serve from a tailnet address', () => {
+      expect(isTrustedTailscaleUser(tsReq())).toBe(true);
+      expect(isRequestTrusted(tsReq())).toBe(true);
+      expect(canInjectGatewayToken(tsReq())).toBe(true);
+    });
+
+    it('is off when the allowlist is empty', () => {
+      process.env.NERVE_TRUSTED_TAILSCALE_USERS = '';
+      expect(isTrustedTailscaleUser(tsReq())).toBe(false);
+      expect(isRequestTrusted(tsReq())).toBe(false);
+    });
+
+    it('rejects other logins, missing headers, non-loopback sockets and non-tailnet clients', () => {
+      expect(isTrustedTailscaleUser(tsReq({ headers: { 'x-forwarded-for': '100.101.102.103', 'tailscale-user-login': 'other@example.com' } }))).toBe(false);
+      expect(isTrustedTailscaleUser(tsReq({ headers: { 'x-forwarded-for': '100.101.102.103' } }))).toBe(false);
+      expect(isTrustedTailscaleUser(tsReq({ socket: { remoteAddress: '100.101.102.103' } }))).toBe(false);
+      expect(isTrustedTailscaleUser(tsReq({ headers: { 'x-forwarded-for': '203.0.113.9', 'tailscale-user-login': 'owner@example.com' } }))).toBe(false);
+      expect(isTrustedTailscaleUser(tsReq({ headers: { 'x-forwarded-for': '100.128.0.1', 'tailscale-user-login': 'owner@example.com' } }))).toBe(false);
+    });
+
+    it('accepts tailnet IPv6 clients', () => {
+      expect(isTrustedTailscaleUser(tsReq({ headers: { 'x-forwarded-for': 'fd7a:115c:a1e0::3738:3c39', 'tailscale-user-login': 'owner@example.com' } }))).toBe(true);
     });
   });
 });
