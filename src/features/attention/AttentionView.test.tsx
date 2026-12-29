@@ -1431,7 +1431,7 @@ const { onOpen } = renderView();
       for (const name of ['Approve', 'Reject', 'Send back', 'Retry', 'Stop']) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
-      expect(screen.getByRole('button', { name: 'Run now' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Run now' })).toHaveTextContent(/^Run$/);
     });
 
     it('session failures have no actions, only Open', () => {

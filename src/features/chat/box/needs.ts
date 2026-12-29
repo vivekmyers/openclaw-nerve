@@ -20,7 +20,7 @@ export interface RunFailure {
   next?: number;
   reason?: string;
   /** A cron runs its job; a chat retries only the original turn verified by this tab. */
-  again?: { label: 'Run now' | 'Try again'; press: Press };
+  again?: { label: 'Run'; press: Press };
   retry?: FailedTurn | null;
   /** Distinguishes two failures at the same time in different chats. */
   key?: string;

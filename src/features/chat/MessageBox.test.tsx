@@ -166,18 +166,18 @@ describe('what the box is for', () => {
 
   it('failed: says so with a red lamp, and has one filled button', async () => {
     const again = vi.fn(async () => null);
-    await show({ needs: { failure: { what: 'Inbox triage', at: Date.now() - 60_000, next: Date.now() + 60_000, again: { label: 'Run now', press: again } } } });
+    await show({ needs: { failure: { what: 'Inbox triage', at: Date.now() - 60_000, next: Date.now() + 60_000, again: { label: 'Run', press: again } } } });
     expect(lamp()).toHaveAttribute('data-state', 'error');
     expect(screen.getByRole('heading')).toHaveTextContent(/^Inbox triage failed /);
     expect(screen.getByText(/^It tries again by itself /)).toBeInTheDocument();
-    expect(filled()).toEqual(['Run now']);
+    expect(filled()).toEqual(['Run']);
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     fireEvent.click(button('Run now'));
     await waitFor(() => expect(again).toHaveBeenCalledOnce());
   });
 
   it('says why a run did not start, and keeps Send filled when there is nothing to press', async () => {
-    const { change } = await show({ needs: { failure: { what: 'Inbox triage', again: { label: 'Run now', press: async () => 'The run did not start.' } } } });
+    const { change } = await show({ needs: { failure: { what: 'Inbox triage', again: { label: 'Run', press: async () => 'The run did not start.' } } } });
     fireEvent.click(button('Run now'));
     expect(await screen.findByRole('alert')).toHaveTextContent('The run did not start.');
     change({ needs: { failure: { what: 'The last run', reason: 'The model was busy' } } });
