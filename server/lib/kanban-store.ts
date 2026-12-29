@@ -20,6 +20,7 @@ import { createMutex } from './mutex.js';
 import { launchRetryCandidates, LAUNCH_RETRY_BASE_MS, type LaunchRetry } from './kanban-launch-retry.js';
 import { createTriageOf, TRIAGE_ACTOR } from './kanban-triage.js';
 import type { KanbanTriageConfig, TriageLabelRecord } from './kanban-triage.js';
+import type { TaskAttachment } from './kanban-attachments.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -206,6 +207,7 @@ export interface KanbanTask {
   dueAt?: number;
   estimateMin?: number;
   actualMin?: number;
+  attachments?: TaskAttachment[];
   feedback: TaskFeedback[];
   /** Written by the triage sweep only, so it can tell when the operator undid one of its duplicate labels. */
   triageLabels?: TriageLabelRecord;
@@ -951,6 +953,44 @@ export class KanbanStore {
         actor,
         detail: Object.keys(normalizedPatch).join(','),
       });
+      return updated;
+    });
+  }
+
+  // ── Tasks: Attachments ───────────────────────────────────────────
+
+  /** Append a descriptor and bump the version under the lock. The route has already stored the bytes. */
+  async addAttachment(id: string, version: number, attachment: TaskAttachment, actor?: string): Promise<KanbanTask> {
+    return this.withStore(async () => {
+      const data = await this.readRaw();
+      const idx = data.tasks.findIndex((t) => t.id === id);
+      if (idx === -1) throw new TaskNotFoundError(id);
+      const task = data.tasks[idx];
+      if (task.version !== version) throw new VersionConflictError(task.version, task);
+      const now = Date.now();
+      const attachments = [...(task.attachments ?? []), attachment];
+      const updated: KanbanTask = { ...task, attachments, updatedAt: now, version: task.version + 1 };
+      data.tasks[idx] = updated;
+      await this.writeRaw(data);
+      await this.audit({ ts: now, action: 'update', taskId: id, actor, detail: 'attachments' });
+      return updated;
+    });
+  }
+
+  /** Drop a descriptor and bump the version under the lock. The route removes the bytes after this. */
+  async removeAttachment(id: string, version: number, attachmentId: string, actor?: string): Promise<KanbanTask> {
+    return this.withStore(async () => {
+      const data = await this.readRaw();
+      const idx = data.tasks.findIndex((t) => t.id === id);
+      if (idx === -1) throw new TaskNotFoundError(id);
+      const task = data.tasks[idx];
+      if (task.version !== version) throw new VersionConflictError(task.version, task);
+      const now = Date.now();
+      const attachments = (task.attachments ?? []).filter((a) => a.id !== attachmentId);
+      const updated: KanbanTask = { ...task, attachments, updatedAt: now, version: task.version + 1 };
+      data.tasks[idx] = updated;
+      await this.writeRaw(data);
+      await this.audit({ ts: now, action: 'update', taskId: id, actor, detail: 'attachments' });
       return updated;
     });
   }

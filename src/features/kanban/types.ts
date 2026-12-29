@@ -32,6 +32,15 @@ export interface TaskFeedback {
   note: string;
 }
 
+/** An image the operator attached to a task, so its agent (and the page) can see it. */
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  at: number;
+}
+
 export interface TaskRunLink {
   sessionKey: string;
   parentSessionKey?: string;
@@ -79,5 +88,6 @@ export interface KanbanTask {
   dueAt?: number;
   estimateMin?: number;
   actualMin?: number;
+  attachments?: TaskAttachment[];
   feedback: TaskFeedback[];
 }
