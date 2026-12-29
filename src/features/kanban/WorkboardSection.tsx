@@ -3,7 +3,7 @@ import { ChevronRight, RotateCw } from 'lucide-react';
 import { WordButton } from '@/components/ui/WordButton';
 import { fetchGatewayRoute } from '@/lib/gatewayMethods';
 import type { WorkboardBoard, WorkboardCard, WorkboardCardList } from '../../../server/lib/workboard-client';
-import './workboard.css';
+import './workboard-section.css';
 
 const statuses = ['triage', 'backlog', 'todo', 'scheduled', 'ready', 'running', 'review', 'blocked', 'done'] as const;
 const limit = 200;

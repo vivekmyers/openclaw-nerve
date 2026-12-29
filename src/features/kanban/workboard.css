@@ -1,134 +1,130 @@
-/*
- * The Workboard in Tasks: a part like a lane, with its name in the margin and its cards in the
- * column of the lanes' cards. Each card shows its title, then its owner and status side by side.
- */
 @layer components {
-  .workboard-section {
-    padding: calc(10 * var(--u)) var(--panel-side, calc(24 * var(--u)));
-    border-top: 1px solid var(--color-border);
-  }
-
-  .workboard-section > summary {
-    display: grid;
-    grid-template-columns: calc(120 * var(--u)) minmax(0, 1fr);
-    column-gap: calc(16 * var(--u));
-    align-items: baseline;
-    padding-block: calc(11 * var(--u)) calc(4 * var(--u));
-    list-style: none;
-    cursor: pointer;
-  }
-  .workboard-section > summary::-webkit-details-marker {
-    display: none;
-  }
-  .workboard-section > summary:focus-visible {
-    outline-offset: calc(4 * var(--u));
-  }
-
-  .workboard-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(4 * var(--u));
-    justify-self: start;
-    color: var(--color-muted-foreground);
-    transition: color var(--motion-touch) var(--motion-ease);
-  }
-  .workboard-section > summary:is(:hover, :focus-visible) .workboard-toggle {
-    color: var(--color-heading);
-  }
-  .workboard-toggle > svg {
-    width: calc(14 * var(--u));
-    height: calc(14 * var(--u));
-    transition: transform var(--motion-touch) var(--motion-ease);
-  }
-  .workboard-section[open] .workboard-toggle > svg {
-    transform: rotate(90deg);
-  }
-
-  .workboard-body {
+  .workboard-list {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
-    gap: calc(8 * var(--u));
-    margin-inline-start: calc(136 * var(--u));
-    max-width: calc(620 * var(--u));
-    padding-block: calc(8 * var(--u)) calc(10 * var(--u));
-  }
-
-  .workboard-note {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: calc(4 * var(--u)) calc(12 * var(--u));
-    padding-block: calc(2 * var(--u));
-    overflow-wrap: anywhere;
-  }
-  .workboard-retry {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(4 * var(--u));
-  }
-  .workboard-retry > svg {
-    width: calc(12 * var(--u));
-    height: calc(12 * var(--u));
-  }
-
-  .workboard-field {
-    display: flex;
-    flex-direction: column;
-    gap: calc(4 * var(--u));
+    min-height: 0;
     min-width: 0;
   }
-  .workboard-field > .select {
-    width: 100%;
-  }
-  .workboard-field > .select:focus-visible {
-    border-color: var(--color-info);
-  }
-  .workboard-board {
-    max-width: calc(320 * var(--u));
-  }
-
-  .workboard-cards {
+  .workboard-tools {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(8 * var(--u));
+    padding: calc(12 * var(--u)) var(--panel-side, calc(24 * var(--u))) calc(4 * var(--u));
   }
-  .workboard-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: calc(8 * var(--u)) calc(12 * var(--u));
-    padding-block: calc(12 * var(--u));
-    border-top: 1px solid var(--color-border);
+  .workboard-tools h1 {
+    margin-inline-end: auto;
   }
-  .workboard-card-title {
-    grid-column: 1 / -1;
-    color: var(--color-heading);
+  .workboard-source {
+    max-width: min(100%, calc(240 * var(--u)));
+    text-overflow: ellipsis;
+  }
+  .workboard-tools .panel-search {
+    flex: 1 1 calc(144 * var(--u));
+    max-width: calc(260 * var(--u));
+  }
+  .workboard-summary {
+    padding: 0 var(--panel-side, calc(24 * var(--u))) calc(8 * var(--u));
+    border-bottom: 1px solid var(--color-bar-line);
+  }
+  .workboard .board-note {
     overflow-wrap: anywhere;
   }
-  .workboard-saving {
-    grid-column: 1 / -1;
+  .workboard .lane-head {
+    height: calc(38 * var(--u));
+    padding-inline: calc(14 * var(--u));
   }
-  .workboard-card[data-pending] .workboard-card-title {
+  .workboard .lane-cards {
+    gap: calc(8 * var(--u));
+    padding: calc(8 * var(--u)) calc(10 * var(--u));
+  }
+  .workboard-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: calc(10 * var(--u));
+    width: 100%;
+    padding: calc(10 * var(--u)) calc(12 * var(--u));
+    text-align: start;
+    cursor: pointer;
+  }
+  .workboard-card:is(:hover, :focus-visible) {
+    border-color: var(--color-picked-edge);
+  }
+  .workboard-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    margin-bottom: calc(3 * var(--u));
+  }
+  .workboard-details {
+    padding: var(--panel-side);
+    overflow-wrap: anywhere;
+  }
+  .workboard-details dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: calc(8 * var(--u)) calc(16 * var(--u));
+    margin-block: calc(18 * var(--u));
+  }
+  .workboard-details dt {
     color: var(--color-muted-foreground);
   }
+  .workboard-details .agent-key {
+    vertical-align: middle;
+  }
+  .workboard-details h3 {
+    margin-bottom: calc(6 * var(--u));
+  }
 
+  .workboard[data-stacked] .board-scroll,
+  .workboard[data-stacked] .board-lanes {
+    display: block;
+    width: 100%;
+  }
+  .workboard[data-stacked] .board-lane {
+    border-inline-start: none;
+  }
+  .workboard[data-stacked] .lane-head {
+    padding-inline: var(--panel-side);
+  }
+  .workboard[data-stacked] .lane-cards {
+    padding-inline: var(--panel-side);
+  }
+  .workboard[data-stacked] .workboard-source {
+    flex: 1 1 calc(120 * var(--u));
+  }
+  /* Keep the source and board link together, then search and its two controls. */
   @container panel (width < 34.667rem) {
-    .workboard-section > summary {
-      grid-template-columns: minmax(0, 1fr) auto;
-      padding-top: calc(6 * var(--u));
+    .workboard-tools {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
     }
-    .workboard-body {
-      margin-inline-start: 0;
+    .workboard-tools .open-board {
+      grid-column: 2 / -1;
+      justify-self: end;
+    }
+    .workboard-tools .panel-search {
+      grid-column: 1;
+      max-width: none;
     }
   }
-  @container panel (width < 22.667rem) {
-    .workboard-card {
-      grid-template-columns: minmax(0, 1fr);
+  @media (max-width: 639px) {
+    .workboard:not([data-stacked]) {
+      --panel-side: calc(16 * var(--u));
     }
-  }
-
-  .task-board > .workboard-section {
-    flex: none;
-    max-height: min(42dvh, 24rem);
-    overflow: auto;
-    padding-inline: calc(24 * var(--u));
+    .workboard:not([data-stacked]) .workboard-tools {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+    .workboard:not([data-stacked]) .workboard-source {
+      grid-column: 2 / -1;
+      max-width: min(52vw, calc(240 * var(--u)));
+    }
   }
 }

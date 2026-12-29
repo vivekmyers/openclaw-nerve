@@ -17,7 +17,6 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { canonicalizeKanbanAssignee, InvalidKanbanAssigneeError } from './kanban-assignee.js';
 import { createMutex } from './mutex.js';
-import type { KanbanTriageConfig } from './kanban-triage.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -216,7 +215,6 @@ export interface KanbanBoardConfig {
   proposalPolicy: 'confirm' | 'auto';
   defaultModel?: string;
   defaultThinking?: string;
-  triage?: KanbanTriageConfig;
 }
 
 // ── Proposals ────────────────────────────────────────────────────────
