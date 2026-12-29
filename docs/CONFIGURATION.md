@@ -487,7 +487,8 @@ The Settings drawer has five sections: **Connection**, **Audio**, **Appearance**
 | Wake word, who writes the final text, live preview | Audio | Browser |
 | Who transcribes (**Transcribed by**) and the Whisper model | Audio | Server, `STT_PROVIDER` and `WHISPER_MODEL` in `.env`. One choice for every browser; each browser shows the server's choice when it loads |
 | Performance mode (freezes cosmetic live visuals, slows shell timers) | Appearance | Browser |
-| Theme: Workbench Night (default), Workbench Paper, Night, Daylight, Nord, Dracula, Catppuccin Mocha, Tokyo Night, GitHub Light or Solarized Light. A pick of theme, font or text size applies at once, with Undo for 6 seconds | Appearance | Browser (`oc-theme`) |
+| 18 built-in themes: Workbench Night (default), Workbench Paper, Night, Daylight, Nord, Dracula, Catppuccin Mocha, Tokyo Night, GitHub Light, Solarized Light, Ayu Dark, Ayu Mirage, Ayu Light, Aura, Gruvbox Dark, Gruvbox Light, Rosé Pine and One Dark. A pick of theme, font or text size applies at once, with Undo for 6 seconds | Appearance | Browser (`oc-theme`) |
+| Search the gallery to add a theme or download it as VS Code JSON. Import VS Code theme JSON or tweakcn registry JSON with `cssVars.light` or `cssVars.dark`. No extensions run. Remove added themes in Appearance | Appearance | Browser |
 | Font: System default, Instrument Sans, Space Grotesk, Atkinson Hyperlegible, Inter, DM Sans, IBM Plex Sans, Source Sans 3, Lora, Source Serif 4, JetBrains Mono, Fira Code or IBM Plex Mono. A pick changes interface text and headings; times and code keep their monospace face. Saved named font choices stay unchanged | Appearance | Browser |
 | Text size, and text size in the editor (13 by default, both) | Appearance | Browser |
 | Every model and effort in the fleet: defaults, each agent, its subagents and crons | Models | The gateway's config, chats and crons |
