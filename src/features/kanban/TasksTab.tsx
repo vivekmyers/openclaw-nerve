@@ -153,8 +153,8 @@ function NerveTasks({ onOpenBoard, onOpenSession, source }: TasksTabProps & { so
     setCreating(false);
     opener.current?.focus({ preventScroll: true });
   }, []);
-  const add = useCallback<typeof addTask>(async (task) => {
-    await addTask(task);
+  const add = useCallback<typeof addTask>(async (task, images) => {
+    await addTask(task, images);
     // Nobody adds a task to not see it
     setWho((picked) => (picked === null || task.assignee === assigneeValue(picked) ? picked : null));
   }, [addTask]);
