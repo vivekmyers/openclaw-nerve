@@ -120,4 +120,17 @@ describe('securityHeaders middleware', () => {
     expect(connectSrc).toContain('https://fonts.googleapis.com');
     expect(connectSrc).toContain('https://fonts.gstatic.com');
   });
+  it('lets NERVE_FRAME_ANCESTORS origins frame Nerve and drops X-Frame-Options', async () => {
+    vi.stubEnv('NERVE_FRAME_ANCESTORS', 'https://gw.example.ts.net http://127.0.0.1:18789 bad;origin *');
+    try {
+      const app = await buildApp();
+      const res = await app.request('/test');
+      const csp = res.headers.get('Content-Security-Policy') ?? '';
+      expect(csp).toContain("frame-ancestors 'self' https://gw.example.ts.net http://127.0.0.1:18789;");
+      expect(csp).not.toContain('bad');
+      expect(res.headers.get('X-Frame-Options')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

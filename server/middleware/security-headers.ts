@@ -60,12 +60,28 @@ function getCspDirectives(): string {
     "media-src 'self' blob:",
     "frame-src 'self' https://s3.tradingview.com https://www.tradingview.com https://www.tradingview-widget.com https://s.tradingview.com https://www.google.com",
     "worker-src 'self'",
-    "frame-ancestors 'self'",
+    `frame-ancestors ${frameAncestors()}`,
     "base-uri 'self'",
     "form-action 'self'",
   ].join('; ');
 
   return _cspDirectives;
+}
+
+/**
+ * NERVE_FRAME_ANCESTORS: space-separated origins allowed to frame Nerve, e.g. the
+ * OpenClaw Control UI origin for the Nerve sidebar plugin. Unset keeps 'self' only.
+ */
+export function frameAncestorOrigins(): string[] {
+  return (process.env.NERVE_FRAME_ANCESTORS ?? '')
+    .replace(/[;\r\n]/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(token => /^https?:\/\/[^\s/'"*]+$/.test(token));
+}
+
+function frameAncestors(): string {
+  return ["'self'", ...frameAncestorOrigins()].join(' ');
 }
 
 export const securityHeaders: MiddlewareHandler = async (c, next) => {
@@ -78,7 +94,8 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   }
 
   // Prevent clickjacking
-  c.header('X-Frame-Options', 'SAMEORIGIN');
+  // (X-Frame-Options cannot list origins; with an allowlist, CSP frame-ancestors governs alone)
+  if (frameAncestorOrigins().length === 0) c.header('X-Frame-Options', 'SAMEORIGIN');
 
   // Prevent MIME type sniffing
   c.header('X-Content-Type-Options', 'nosniff');

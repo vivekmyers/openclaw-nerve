@@ -1,0 +1,12 @@
+{
+  "name": "nerve",
+  "owner": { "name": "Vivek Myers" },
+  "plugins": [
+    {
+      "name": "nerve",
+      "source": "./integrations/openclaw-plugin",
+      "description": "Nerve as an OpenClaw Control UI sidebar page.",
+      "version": "0.1.0"
+    }
+  ]
+}

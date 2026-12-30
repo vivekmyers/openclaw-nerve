@@ -1,0 +1,13 @@
+{
+  "name": "@vivekmyers/openclaw-plugin-nerve",
+  "version": "0.1.0",
+  "description": "Nerve as an OpenClaw Control UI sidebar page.",
+  "license": "MIT",
+  "type": "module",
+  "files": ["index.js", "openclaw.plugin.json", "dist", "assets", "README.md"],
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "hostTargets": ["openclaw"],
+    "compat": { "pluginApi": ">=2026.11.10", "minGatewayVersion": "2026.11.10" }
+  }
+}

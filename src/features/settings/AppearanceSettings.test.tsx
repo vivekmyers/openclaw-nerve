@@ -94,6 +94,8 @@ describe('AppearanceSettings', () => {
     ['Gruvbox Light', 'palette-gruvbox-light'],
     ['Rosé Pine', 'palette-rose-pine'],
     ['One Dark', 'palette-one-dark'],
+    ['OpenClaw', 'palette-openclaw'],
+    ['OpenClaw Light', 'palette-openclaw-light'],
   ])('picks %s without changing the font or size', (label, id) => {
     render(<AppearanceSettings tell={tell} />);
     fireEvent.click(screen.getByRole('radio', { name: label }));
