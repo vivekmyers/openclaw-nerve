@@ -27,7 +27,7 @@ function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
 }
 
 /** Linked Workboard cards as a top-down dependency graph, laid out automatically. */
-export function WorkboardDag({ cards, boardName, agents, suggested = [] }: { cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[] }) {
+export function WorkboardDag({ cards, boardName, agents, suggested = [], onOpen }: { cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void }) {
   const layout = useMemo(() => layoutDag(cards, dagSize, suggested), [cards, suggested]);
   const [focus, setFocus] = useState<string>();
   const lit = useMemo(() => (focus ? lineage(focus, [...layout.edges, ...layout.suggested]) : undefined), [focus, layout.edges, layout.suggested]);
@@ -77,6 +77,7 @@ export function WorkboardDag({ cards, boardName, agents, suggested = [] }: { car
           title={node.card.title}
           style={{ left: pad + node.x, top: pad + node.y, width: dagSize.nodeWidth, height: dagSize.nodeHeight }}
           onClick={() => setFocus((current) => (current === node.card.id ? undefined : node.card.id))}
+          onDoubleClick={onOpen && (() => onOpen(node.card.id))}
         >
           <span className="workboard-dag-title type-small">{node.card.title}</span>
           <span className="workboard-dag-meta type-small"><span className="workboard-dag-dot" aria-hidden="true" />{statusWord(node.card.status)} · {owner(node.card.agentId)}</span>
