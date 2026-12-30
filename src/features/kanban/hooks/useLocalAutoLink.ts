@@ -13,11 +13,11 @@ function loadApplied(): Set<string> {
 
 /**
  * Infers dependencies between local Nerve tasks from their text. The graph always shows them
- * dashed; while Auto-link is on they are written as prerequisites on tasks still in the backlog.
+ * dashed; while Auto-link is on (the default) they are written as prerequisites on tasks still in the backlog.
  * Each pair is written once: if someone removes it later it stays removed.
  */
 export function useLocalAutoLink(tasks: readonly KanbanTask[], update: (id: string, payload: UpdateTaskPayload) => Promise<unknown>) {
-  const [enabled, setEnabledState] = useState(() => localStorage.getItem(ENABLED) === 'on');
+  const [enabled, setEnabledState] = useState(() => localStorage.getItem(ENABLED) !== 'off');
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const deps: InferredDep[] = useMemo(() => inferDeps(localDagCards(tasks)), [tasks]);

@@ -99,7 +99,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
   const list = useMemo(() => ({ names: new Map(boards.map(({ id, name }) => [id, name])), people: new People(agents) }), [boards, agents]);
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'list' | 'graph'>('list');
-  const triage = useTriageDeps(cards, refresh);
+  const triage = useTriageDeps(cards, refresh, typeof boardId === "string" ? boardId : null);
   const query = search.trim().toLowerCase();
   const lanes = useMemo(() => {
     const groups = new Map<WorkboardStatus, WorkboardCard[]>();
