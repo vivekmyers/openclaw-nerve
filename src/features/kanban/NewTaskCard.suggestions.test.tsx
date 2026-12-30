@@ -13,7 +13,7 @@ afterEach(() => {
 describe('new task agent suggestions', () => {
   it('shows names, updates from typing, and can reveal the whole roster', () => {
     render(<NewTaskCard agents={agents} onAdd={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'forge' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'iris' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'fix react bug' } });
     expect(screen.getByRole('button', { name: 'forge' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'ledger' })).not.toBeInTheDocument();

@@ -5,7 +5,7 @@ const agents = ['main', 'nexus', 'ledger', 'designer', 'forge', 'iris'].map((id)
 
 describe('recommendedAgents', () => {
   it('starts with a compact shortlist and excludes the root', () => {
-    expect(recommendedAgents(agents, '').map(({ id }) => id)).toEqual(['nexus', 'ledger', 'designer']);
+    expect(recommendedAgents(agents, '').map(({ id }) => id)).toEqual(['nexus', 'forge', 'ledger']);
   });
   it('ranks task specialties immediately', () => {
     expect(recommendedAgents(agents, 'fix react bug')[0].id).toBe('forge');
@@ -21,5 +21,12 @@ describe('recommendedAgents', () => {
   it('handles empty rosters and unknown tasks deterministically', () => {
     expect(recommendedAgents([], 'anything')).toEqual([]);
     expect(recommendedAgents(agents, 'unrecognized')).toEqual(recommendedAgents(agents, ''));
+  });
+});
+
+describe('recommendedAgents coordinator fallback', () => {
+  it('leads with the coordinator, not alphabetical order, when nothing matches', () => {
+    const agents = ['advocate', 'aegis', 'compass', 'forge', 'nexus'].map((id) => ({ id, name: id } as never));
+    expect(recommendedAgents(agents, '').map((a: { id: string }) => a.id)).toEqual(['nexus', 'forge', 'compass']);
   });
 });

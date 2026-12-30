@@ -21,6 +21,9 @@ const SPECIALTIES: Record<string, string> = {
   nexus: 'coordinate plan task agent fleet organize',
 };
 
+/** With no role match, lead with the coordinator instead of alphabetical order. */
+const FALLBACK_ORDER = ['nexus', 'forge', 'compass'];
+
 /** Instant, local suggestions; never assign on the user's behalf. */
 export function recommendedAgents(agents: readonly KnownAgent[], title: string, selected = '', limit = 3): KnownAgent[] {
   const words = [...new Set(title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter((word) => word.length > 1);
@@ -28,8 +31,9 @@ export function recommendedAgents(agents: readonly KnownAgent[], title: string, 
     const identity = (agent.id + ' ' + agent.name).toLowerCase().split(/[^\p{L}\p{N}]+/u);
     const specialties = (SPECIALTIES[agent.id] ?? '').split(' ');
     const score = words.reduce((sum, word) => sum + (identity.includes(word) ? 10 : specialties.includes(word) ? 2 : 0), 0);
-    return { agent, score, index };
-  }).sort((a, b) => b.score - a.score || a.index - b.index);
+    const fallback = FALLBACK_ORDER.indexOf(agent.id);
+    return { agent, score, index, fallback: fallback < 0 ? FALLBACK_ORDER.length : fallback };
+  }).sort((a, b) => b.score - a.score || a.fallback - b.fallback || a.index - b.index);
   const matches = ranked.filter(({ score }) => score > 0);
   const selectedAgent = ranked.find(({ agent }) => assigneeValue(agent.id) === selected)?.agent;
   const suggestions = (matches.length ? matches : ranked).slice(0, limit).map(({ agent }) => agent);
