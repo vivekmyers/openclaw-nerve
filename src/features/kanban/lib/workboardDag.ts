@@ -1,7 +1,7 @@
 import type { WorkboardCard } from './workboard';
 
 /** What the shape of the graph comes from. */
-export type DagCard = Pick<WorkboardCard, 'id' | 'links'>;
+export type DagCard = Pick<WorkboardCard, 'id' | 'links'> & { status?: string };
 
 /** Names a card among those of all boards: two boards can each have a card of the same id. */
 export function cardKey(boardId: string, id: string): string {
@@ -16,8 +16,9 @@ export function cardKey(boardId: string, id: string): string {
 export function keyedCards(cards: readonly WorkboardCard[], all: readonly WorkboardCard[]): DagCard[] {
   const boards = new Map<string, string[]>();
   for (const { boardId, id } of all) (boards.get(id) ?? boards.set(id, []).get(id)!).push(boardId);
-  return cards.map(({ boardId, id, links }) => ({
+  return cards.map(({ boardId, id, links, status }) => ({
     id: cardKey(boardId, id),
+    status,
     links: links?.map(({ type, targetCardId }) => {
       const on = boards.get(targetCardId);
       return { type, targetCardId: cardKey(on?.length === 1 ? on[0] : boardId, targetCardId) };
@@ -303,7 +304,9 @@ function pack(groups: readonly string[][], pos: Map<string, Point>, size: DagSiz
  * by barycentre sweeps), then energy relaxation so related cards cluster. Whatever that moved,
  * a card ends up below every card it waits on.
  */
-export function layoutDag(cards: readonly DagCard[], size: DagSize = dagSize, extra: readonly DagEdge[] = []): DagLayout {
+const LOOSE_ORDER = ['running', 'in-progress', 'blocked', 'review', 'ready', 'todo', 'scheduled', 'triage', 'backlog'];
+
+export function layoutDag(cards: readonly DagCard[], size: DagSize = dagSize, extra: readonly DagEdge[] = [], options: { loose?: boolean } = {}): DagLayout {
   const ids0 = new Set(cards.map((card) => card.id));
   const edges = dagEdges(cards);
   const known = new Set(edges.map((e) => e.from + '\n' + e.to));
@@ -314,7 +317,7 @@ export function layoutDag(cards: readonly DagCard[], size: DagSize = dagSize, ex
   // Loose: open cards without links still show, packed after the linked groups by status.
   const loose = options.loose
     ? spare.filter((card) => card.status !== 'done')
-      .sort((a, b) => (LOOSE_ORDER.indexOf(a.status) + 1 || 99) - (LOOSE_ORDER.indexOf(b.status) + 1 || 99))
+      .sort((a, b) => (LOOSE_ORDER.indexOf(a.status ?? '') + 1 || 99) - (LOOSE_ORDER.indexOf(b.status ?? '') + 1 || 99))
     : [];
   const unlinked = options.loose ? spare.filter((card) => card.status === 'done') : spare;
   const ids = placed.map((card) => card.id);
@@ -372,7 +375,10 @@ export function layoutDag(cards: readonly DagCard[], size: DagSize = dagSize, ex
   // Row by row, so each card comes after the ones it waits on
   const groups = clusters(rows.flat(), all);
   for (const group of groups) settle(group, parents, relaxed, size);
-  const pos = pack(groups, relaxed, size);
+  // Loose cards without links come after the linked groups, one box each
+  const looseIds = loose.map((card) => card.id);
+  for (const id of looseIds) relaxed.set(id, { x: 0, y: 0 });
+  const pos = pack([...groups, ...looseIds.map((id) => [id])], relaxed, size);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of pos.values()) {
     minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);

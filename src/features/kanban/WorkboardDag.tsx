@@ -41,6 +41,8 @@ interface WorkboardDagProps {
   onOpen?: (card: WorkboardCard, button: HTMLButtonElement) => void;
   /** Links read off the text of the cards, between card keys. Only drawn. */
   suggested: readonly DagEdge[];
+  /** Show open cards without links too, packed after the linked groups. */
+  loose?: boolean;
 }
 
 type DrawnLink = DagEdge & { hint?: boolean };
@@ -57,13 +59,13 @@ function sentences(up: readonly string[], down: readonly string[]) {
 }
 
 /** Linked Workboard cards as a top-down dependency graph, laid out automatically. */
-export function WorkboardDag({ cards, all, people, suggested, onOpen }: WorkboardDagProps) {
+export function WorkboardDag({ cards, all, people, suggested, onOpen, loose = false }: WorkboardDagProps) {
   // Cards change all the time on a busy board. They are laid out again only when a card or a link came or went
   const shape = useMemo(() => JSON.stringify([keyedCards(cards, all), suggested]), [cards, all, suggested]);
   const layout = useMemo(() => {
     const [linked, extra] = JSON.parse(shape) as [DagCard[], DagEdge[]];
-    return layoutDag(linked, dagSize, extra);
-  }, [shape]);
+    return layoutDag(linked, dagSize, extra, { loose });
+  }, [shape, loose]);
   const byId = useMemo(() => new Map(cards.map((card) => [cardKey(card.boardId, card.id), card])), [cards]);
   const at = useMemo(() => new Map(layout.nodes.map((node) => [node.card.id, node])), [layout.nodes]);
   const [picked, setFocus] = useState<string>();
@@ -92,14 +94,14 @@ export function WorkboardDag({ cards, all, people, suggested, onOpen }: Workboar
   const arrow = `workboard-arrow-${name}`;
 
   if (!layout.nodes.length) {
-    return <p role="status" className="board-note type-text">No linked tasks here. Parent, child and blocking links show up as a graph.</p>;
+    return <p role="status" className="board-note type-text">{loose ? 'No open tasks here.' : 'No linked tasks here. Parent, child and blocking links show up as a graph.'}</p>;
   }
   const tell = (ids: readonly string[]) => ids.map((id) => named(byId.get(id)!, !traced?.sure.has(id)));
   const width = layout.width + pad * 2;
   const height = layout.height + pad * 2;
   return <>
     <p className="workboard-dag-caption type-small">
-      {words(layout.nodes.length, 'linked task')}{layout.unlinked.length > 0 && `, ${layout.unlinked.length} without links not shown`}
+      {loose ? words(layout.nodes.length, 'open task') : words(layout.nodes.length, 'linked task')}{layout.unlinked.length > 0 && `, ${layout.unlinked.length} ${loose ? 'done' : 'without links'} not shown`}
       {layout.suggested.length > 0 && `, ${words(layout.suggested.length, 'link')} guessed from the text dotted`}
       {layout.dropped.length > 0 && `, ${words(layout.dropped.length, 'circular link')} left out`}. Pick a task to trace its chain.
     </p>
