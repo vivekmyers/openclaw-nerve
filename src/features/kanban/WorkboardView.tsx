@@ -10,6 +10,7 @@ import { useMinute } from '@/hooks/useMinute';
 import { formatClock, formatDate } from '@/lib/timeWords';
 import { LaneNames } from './LaneNames';
 import { WorkboardDag } from './WorkboardDag';
+import { useTriageDeps } from './hooks/useTriageDeps';
 import './workboard-dag.css';
 import { useWorkboard, type Workboard } from './hooks/useWorkboard';
 import { People } from './lib/people';
@@ -98,6 +99,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
   const list = useMemo(() => ({ names: new Map(boards.map(({ id, name }) => [id, name])), people: new People(agents) }), [boards, agents]);
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'list' | 'graph'>('list');
+  const triage = useTriageDeps(cards, refresh);
   const query = search.trim().toLowerCase();
   const lanes = useMemo(() => {
     const groups = new Map<WorkboardStatus, WorkboardCard[]>();
@@ -148,6 +150,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           <ToolButton pressed={showDone} label="Show completed" onClick={() => setShowDone(!showDone)}
             word={<>Done <span className="min-w-[5ch] tabular-nums">{done}</span></>} />
           <ToolButton pressed={view === 'graph'} label="Show linked cards as a graph" word="Graph" onClick={() => setView(view === 'graph' ? 'list' : 'graph')} />
+          {triage.canWrite && <ToolButton pressed={triage.enabled} label="Add inferred dependencies to cards in triage" word="Auto-link" onClick={() => triage.setEnabled(!triage.enabled)} />}
           <ToolButton icon={RefreshCw} label="Refresh Workboard" disabled={refreshing || loading} onClick={refresh} />
         </header>
         <p className="workboard-summary type-small">
@@ -164,7 +167,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
             {query ? 'No matching tasks.' : !showDone && doneCount ? 'All tasks are done.' : 'No tasks on this board.'}
           </p>
         )}
-        {view === 'graph' && <div className="board-scroll"><WorkboardDag cards={lanes.flatMap((lane) => lane.items)} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} /></div>}
+        {view === 'graph' && <div className="board-scroll"><WorkboardDag cards={lanes.flatMap((lane) => lane.items)} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} suggested={triage.deps} /></div>}
         {view === 'list' && !stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
         {view === 'list' && lanes.length > 0 && (
           <div className="board-scroll" key={pageKey} ref={scroller}>
