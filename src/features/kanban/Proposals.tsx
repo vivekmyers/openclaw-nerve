@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { Inbox } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Lamp } from '@/components/ui/Lamp';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
@@ -59,8 +60,9 @@ export function Proposals({ proposals, loading = false, error, onRetry, onApprov
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger>
         <Button size={size} aria-label={label}>
-          <ProposalCount count={count} failed={Boolean(error)} />
+          <Inbox aria-hidden="true" />
           Proposals
+          <ProposalCount count={count} failed={Boolean(error)} />
         </Button>
       </PopoverTrigger>
       <PopoverContent aria-label="Proposals from agents" align="end" className="proposal-box">
