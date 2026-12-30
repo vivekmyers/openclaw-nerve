@@ -215,7 +215,7 @@ function NerveBoard({
           <PanelLead title="No task matches" note="Nothing fits the search or the priority you set." action={<Button size="row" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>} />
         </div>
       )}
-      {ready && graph && <div className="board-scroll"><WorkboardDag cards={dagCards} boardName="Nerve" suggested={autoLink.deps} agents={agents.map(({ id, name }) => ({ id, name: name ?? id }))} onOpen={(id) => setSelection({ id, reveal: true })} /></div>}
+      {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} boardName="Nerve" suggested={autoLink.deps} agents={agents.map(({ id, name }) => ({ id, name: name ?? id }))} onOpen={(id) => setSelection({ id, reveal: true })} /></div>}
       {ready && !graph && !nothingMatches && (
         <KanbanBoard
           board={board}

@@ -27,21 +27,21 @@ function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
 }
 
 /** Linked Workboard cards as a top-down dependency graph, laid out automatically. */
-export function WorkboardDag({ cards, boardName, agents, suggested = [], onOpen }: { cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void }) {
-  const layout = useMemo(() => layoutDag(cards, dagSize, suggested), [cards, suggested]);
+export function WorkboardDag({ cards, boardName, agents, suggested = [], onOpen, loose = false }: { cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
+  const layout = useMemo(() => layoutDag(cards, dagSize, suggested, { loose }), [cards, suggested, loose]);
   const [focus, setFocus] = useState<string>();
   const lit = useMemo(() => (focus ? lineage(focus, [...layout.edges, ...layout.suggested]) : undefined), [focus, layout.edges, layout.suggested]);
   const at = useMemo(() => new Map(layout.nodes.map((node) => [node.card.id, node])), [layout.nodes]);
   const owner = (id: string | null | undefined) => (id ? agents.find((agent) => agent.id === id)?.name ?? id : 'Unassigned');
 
   if (!layout.nodes.length) {
-    return <p className="workboard-note type-small text-muted-foreground">No linked cards on {boardName}. Parent, child and blocking links show up here.</p>;
+    return <p className="workboard-note type-small text-muted-foreground">{loose ? `No open tasks on ${boardName}.` : `No linked cards on ${boardName}. Parent, child and blocking links show up here.`}</p>;
   }
   const width = layout.width + pad * 2;
   const height = layout.height + pad * 2;
   return <>
     <p className="workboard-note type-small text-muted-foreground">
-      {layout.nodes.length} linked cards{layout.unlinked.length ? `, ${layout.unlinked.length} without links not shown` : ''}{layout.suggested.length ? `, ${layout.suggested.length} inferred links dashed` : ''}{layout.dropped.length ? `, ${layout.dropped.length} circular links left out` : ''}. Select a card to trace its chain.
+      {loose ? `${layout.nodes.length} cards, ${new Set([...layout.edges, ...layout.suggested].flatMap((e) => [e.from, e.to])).size} linked` : `${layout.nodes.length} linked cards`}{layout.unlinked.length ? `, ${layout.unlinked.length} ${loose ? 'done' : 'without links'} not shown` : ''}{layout.suggested.length ? `, ${layout.suggested.length} inferred links dashed` : ''}{layout.dropped.length ? `, ${layout.dropped.length} circular links left out` : ''}. Select a card to trace its chain.
     </p>
     <div className="workboard-dag" role="group" aria-label={'Card graph for ' + boardName} onKeyDown={(event) => { if (event.key === 'Escape') setFocus(undefined); }}>
       <div className="workboard-dag-canvas" style={{ width, height }}>
