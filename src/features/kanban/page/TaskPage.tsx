@@ -254,6 +254,7 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
         )}
         {state === 'review' && (
           <YourCall
+            onAttachImages={attachImages}
             agentName={agentName}
             note={draft.call ?? ''}
             main={!beside}

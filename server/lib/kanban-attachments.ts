@@ -95,4 +95,3 @@ export async function resolveAttachmentFile(taskId: string, attachment: TaskAtta
     return null;
   }
 }
-

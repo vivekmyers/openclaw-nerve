@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { QuestionPrompt } from '@/features/questions/questionModel';
 import type { KanbanTask } from './types';
 import { resetTaskDrafts } from './lib/taskDrafts';
+import { taskRequests } from './lib/taskRequests';
 import { TestServer } from './testServer';
 import { makeTask, running } from './testTasks';
 
@@ -250,6 +251,30 @@ describe('the page of a task', () => {
     expect(screen.queryByRole('complementary')).toBeNull();
     await toast('Approved.');
     expect(cards('Done')).toEqual(['Task r', 'Task d']);
+  });
+
+  it('attaches a pasted review screenshot and sends the note with the new version', async () => {
+    const { user } = await open([inReview()]);
+    await openTask(user, 'Task r');
+    const box = within(page()).getByRole('textbox', { name: 'Tell Ada what to change' });
+    await user.type(box, 'Fix this.');
+    const file = new File(['png'], 'screen.png', { type: 'image/png' });
+    const upload = vi.spyOn(taskRequests, 'addAttachment').mockImplementationOnce(async () => {
+      server.tasks[0] = inReview({ version: 2 });
+      return server.tasks[0];
+    });
+    try {
+      fireEvent.paste(box, { clipboardData: { files: [file] } });
+      expect(within(page()).getByRole('button', { name: 'Send back' })).toBeDisabled();
+      await screen.findByText('Image attached to task.');
+      expect(upload).toHaveBeenCalledWith('r', 1, file);
+      expect(box).toHaveValue('Fix this.');
+      await user.click(within(page()).getByRole('button', { name: 'Send back' }));
+      await toast('Sent back. Ada is on it again.');
+      expect(server.sent).toMatchObject([{ what: 'POST r/reject', body: { note: 'Fix this.', version: 2 } }]);
+    } finally {
+      upload.mockRestore();
+    }
   });
 
   it('asks for words before it sends back, then sends them and starts the agent again', async () => {

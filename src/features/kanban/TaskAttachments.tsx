@@ -130,4 +130,3 @@ export function TaskAttachments({ task, onAttach, onRemove }: TaskAttachmentsPro
     </PanelPart>
   );
 }
-
