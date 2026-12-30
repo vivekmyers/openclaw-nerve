@@ -109,13 +109,14 @@ describe('InputBar mention pills', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onSend).not.toHaveBeenCalled();
     await act(async () => resolve(Response.json({ ok: true, skills: [
-      { name: 'review-pr', description: 'Review changes', eligible: true },
+      { name: 'review-pr', description: 'Review changes', emoji: '🔍', eligible: true },
       { name: 'secret', description: 'Not allowed', eligible: true, blockedByAllowlist: true },
       { name: 'disabled', description: 'Turned off', eligible: true, disabled: true },
       { name: 'missing', description: 'Missing binaries', eligible: false },
     ] })));
     expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(screen.getByRole('option', { name: '$review-pr' })).toBeVisible();
+    expect(screen.getByRole('option', { name: '$review-pr' }).querySelector('.mention-emblem')).toHaveTextContent('🔍');
     fireEvent.keyDown(input, { key: 'Tab' });
     expect(input.value).toBe('check $review-pr, please');
     expect(input.selectionStart).toBe('check $review-pr'.length);
@@ -149,6 +150,40 @@ describe('InputBar mention pills', () => {
     expect(container.querySelector('.pill-skill')).toHaveTextContent('$my-tool');
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('sends a price and a shell variable with one Enter, and still picks a skill that was chosen', async () => {
+    catalog.mockImplementation(async () => Response.json({ ok: true, skills: [
+      { name: 'pdf', description: 'Reads files', eligible: true }, { name: 'weather', description: 'Forecasts', eligible: true },
+    ] }));
+    const onSend = vi.fn().mockResolvedValue({ ok: true });
+    render(<InputBar onSend={onSend} />);
+    const input = type('how much is it in $');
+    expect(await screen.findByRole('option', { name: '$pdf' })).toHaveAttribute('aria-selected', 'false');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onSend).toHaveBeenLastCalledWith('how much is it in $', undefined, undefined));
+
+    type('echo $path');
+    expect(await screen.findByText('No matching skills')).toBeVisible();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onSend).toHaveBeenLastCalledWith('echo $path', undefined, undefined));
+    expect(onSend).toHaveBeenCalledTimes(2);
+
+    type('use $');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(screen.getByRole('option', { name: '$weather' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('use $pdf ');
+    type('use $we');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('use $weather ');
+    type('');
+    fireEvent.click(screen.getByRole('button', { name: 'Use a skill' }));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('$pdf ');
+    expect(onSend).toHaveBeenCalledTimes(2);
   });
 
   it.each([false, true])('keeps question fields out of token menus and previews (secret: %s)', secret => {

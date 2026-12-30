@@ -11,12 +11,12 @@ import { useBackHandler } from '@/hooks/useBackHandler';
 import { useToast } from '@/hooks/useToast';
 import type { KanbanCardProps } from './KanbanCard';
 import { KanbanBoard } from './KanbanBoard';
-import { WorkboardSection } from './WorkboardSection';
 import { KanbanHeader } from './KanbanHeader';
 import { NewTaskCard } from './NewTaskCard';
 import { WorkboardDag } from './WorkboardDag';
 import { WorkboardView } from './WorkboardView';
 import { localDagCards } from './lib/localDag';
+import { People } from './lib/people';
 import { NO_FILTERS, type KanbanFilters } from './hooks/useKanban';
 import { useProposals } from './hooks/useProposals';
 import { useTaskBoard } from './hooks/useTaskBoard';
@@ -171,6 +171,7 @@ function NerveBoard({
   const load = usePanelLoad({ words: PANEL_WORDS.tasks, known: ready, error: ready ? null : error, retry: () => void fetchTasks() });
   const [graph, setGraph] = useState(false);
   const dagCards = useMemo(() => (graph ? localDagCards(rows) : []), [graph, rows]);
+  const graphPeople = useMemo(() => new People(agents), [agents]);
   const nothingMatches = ready && !loading && rows.length === 0 && filtered && !creating;
 
   return (
@@ -200,7 +201,6 @@ function NerveBoard({
         onGraphChange={setGraph}
         highlightProposalId={initialProposalId}
       />
-      <WorkboardSection agents={agents} />
       {error && rows.length > 0 && (
         <p role="alert" className="board-note type-small">
           Showing the last available tasks. {error}{' '}
@@ -213,7 +213,7 @@ function NerveBoard({
           <PanelLead title="No task matches" note="Nothing fits the search or the priority you set." action={<Button size="row" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>} />
         </div>
       )}
-      {ready && graph && <div className="board-scroll"><WorkboardDag cards={dagCards} boardName="Nerve" agents={agents.map(({ id, name }) => ({ id, name: name ?? id }))} onOpen={(id) => setSelection({ id, reveal: true })} /></div>}
+      {ready && graph && <div className="board-scroll"><WorkboardDag cards={dagCards} all={dagCards} people={graphPeople} suggested={[]} onOpen={(card) => setSelection({ id: card.id, reveal: true })} /></div>}
       {ready && !graph && !nothingMatches && (
         <KanbanBoard
           board={board}

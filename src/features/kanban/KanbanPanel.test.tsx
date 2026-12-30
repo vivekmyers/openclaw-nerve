@@ -61,6 +61,18 @@ afterEach(() => {
 });
 
 describe('the board', () => {
+  it('traces local prerequisites and opens the task on a graph double-click', async () => {
+    const { user } = await open([task('a'), task('b', { prerequisiteIds: ['a'] })]);
+    await user.click(screen.getByRole('button', { name: 'Show linked tasks as a graph' }));
+    const graph = screen.getByRole('group', { name: 'Task graph' });
+    expect(graph.querySelectorAll('.workboard-dag-edge')).toHaveLength(1);
+    const node = within(graph).getByRole('button', { name: /Task b/ });
+    await user.click(node);
+    expect(node).toHaveAttribute('aria-pressed', 'true');
+    await user.dblClick(node);
+    expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('Task b');
+  });
+
   it('shows the lanes of the config in their order, with their counts', async () => {
     await open([task('a'), task('b', { columnOrder: 1 }), task('c', { status: 'done' })]);
     expect(screen.getAllByRole('region').map((one) => one.getAttribute('aria-label'))).toEqual(['Backlog', 'To do', 'In progress', 'Review', 'Done']);

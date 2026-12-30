@@ -7,7 +7,7 @@
  * client is how Nerve reaches those cards: the dashboard's unified view lists,
  * moves, reassigns and comments on them through the Gateway instead of a second
  * local store. The plugin registers its methods only once it has loaded, so a
- * Gateway without it answers \`unknown method\`; every wrapper turns that (and a
+ * Gateway without it answers `unknown method`; every wrapper turns that (and a
  * method the connection already listed as absent) into one typed
  * {@link WorkboardUnsupportedError} a route reports as "not available on this
  * gateway".
@@ -24,7 +24,6 @@ export const WORKBOARD_METHODS = {
   updateCard: 'workboard.cards.update',
   moveCard: 'workboard.cards.move',
   commentCard: 'workboard.cards.comment',
-  bulk: 'workboard.cards.bulk',
 } as const;
 
 export type WorkboardMethod = (typeof WORKBOARD_METHODS)[keyof typeof WORKBOARD_METHODS];
@@ -33,7 +32,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** The connected Gateway does not offer Workboard: its plugin is off or absent. */
 export class WorkboardUnsupportedError extends Error {
-  /** Read by \`unsupportedRequirement\` in \`gateway-support.ts\`. */
+  /** Read by `unsupportedRequirement` in `gateway-support.ts`. */
   readonly gatewayUnsupported: string;
 
   constructor(method: string) {
@@ -69,6 +68,7 @@ export interface WorkboardCard {
   createdAt?: number;
   updatedAt?: number;
   archivedAt?: number | null;
+  metadata?: { archivedAt?: number | null; [field: string]: unknown };
   [field: string]: unknown;
 }
 
@@ -82,6 +82,13 @@ export interface WorkboardCardList {
   nextCursor?: unknown;
 }
 
+/** Keyset cursor accepted by `workboard.cards.list` as `after`. */
+export interface WorkboardCardCursor {
+  position: number;
+  createdAt: number;
+  id: string;
+}
+
 export interface WorkboardBoard {
   id: string;
   name?: string;
@@ -91,11 +98,7 @@ export interface WorkboardBoard {
 
 export interface ListCardsInput {
   boardId?: string;
-  status?: string;
-  agentId?: string;
-  includeArchived?: boolean;
-  limit?: number;
-  after?: unknown;
+  after?: WorkboardCardCursor;
 }
 
 export interface CreateCardInput {
@@ -145,7 +148,7 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
-/** Unwrap a card from either \`{ card }\` or a bare card object. */
+/** Unwrap a card from either `{ card }` or a bare card object. */
 function readCard(value: unknown): WorkboardCard | undefined {
   const record = asRecord(value);
   const card = record.card;
@@ -154,14 +157,10 @@ function readCard(value: unknown): WorkboardCard | undefined {
   return undefined;
 }
 
-/** List cards, optionally scoped to one board or status. */
+/** List one page of cards, optionally scoped to one board or resumed after a cursor. */
 export async function listWorkboardCards(input: ListCardsInput = {}): Promise<WorkboardCardList> {
   const params: Record<string, unknown> = {};
   if (input.boardId) params.boardId = input.boardId;
-  if (input.status) params.status = input.status;
-  if (input.agentId) params.agentId = input.agentId;
-  if (input.includeArchived !== undefined) params.includeArchived = input.includeArchived;
-  if (input.limit !== undefined) params.limit = input.limit;
   if (input.after !== undefined) params.after = input.after;
 
   const result = asRecord(await callWorkboard(WORKBOARD_METHODS.listCards, params));
@@ -200,14 +199,13 @@ export async function reassignWorkboardCard(id: string, agentId: string | null):
   return updateWorkboardCard(id, { agentId });
 }
 
-/** Move a card to a status, optionally on another board or at a position. */
+/** Move a card to a status, optionally at a position on its current board. */
 export async function moveWorkboardCard(
   id: string,
   status: WorkboardCardStatus,
-  options: { boardId?: string; position?: number } = {},
+  options: { position?: number } = {},
 ): Promise<WorkboardCard | undefined> {
   const params: Record<string, unknown> = { id, status };
-  if (options.boardId) params.boardId = options.boardId;
   if (options.position !== undefined) params.position = options.position;
   return readCard(await callWorkboard(WORKBOARD_METHODS.moveCard, params));
 }

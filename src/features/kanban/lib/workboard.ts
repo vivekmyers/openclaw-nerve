@@ -1,5 +1,12 @@
+import { isGatewayRefusal } from '@/lib/gatewayRequestError';
+
 export const WORKBOARD_STATUSES = ['triage', 'backlog', 'todo', 'scheduled', 'ready', 'running', 'review', 'blocked', 'done'] as const;
 export type WorkboardStatus = typeof WORKBOARD_STATUSES[number];
+/** In the order that asks for attention first. */
+export const WORKBOARD_LANES: Record<WorkboardStatus, string> = {
+  running: 'Running', blocked: 'Blocked', review: 'Review', ready: 'Ready', todo: 'To do',
+  scheduled: 'Scheduled', triage: 'Triage', backlog: 'Backlog', done: 'Done',
+};
 export const NERVE_BOARD = Symbol('Nerve Tasks');
 export type BoardSelection = string | null | typeof NERVE_BOARD;
 
@@ -8,6 +15,12 @@ export interface WorkboardBoard {
   name: string;
   /** Unarchived cards, including Done. */
   active: number;
+}
+
+/** Which of two cards waits for the other. Links that only relate cards, or lead to a web page, are not kept. */
+export interface CardLink {
+  type: 'parent' | 'child' | 'blocks' | 'blocked_by';
+  targetCardId: string;
 }
 
 export interface WorkboardCard {
@@ -19,12 +32,15 @@ export interface WorkboardCard {
   agentId?: string;
   labels: string[];
   notes?: string;
+  links?: CardLink[];
   createdAt: number;
   updatedAt: number;
 }
 
 export const LIST_BOARDS = 'workboard.boards.list';
 export const LIST_CARDS = 'workboard.cards.list';
+export const MOVE_CARD = 'workboard.cards.move';
+export const UPDATE_CARD = 'workboard.cards.update';
 export type WorkboardRead = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 type Row = Record<string, unknown>;
 
@@ -53,7 +69,14 @@ export async function readBoards(rpc: WorkboardRead): Promise<Summary[]> {
   return boards;
 }
 
-/** Keep only fields the read-only view uses. The wire rows also contain worker history and artifacts. */
+function linksOf(links: unknown): CardLink[] {
+  if (!Array.isArray(links)) return [];
+  return links.flatMap((link) => (record(link) && typeof link.targetCardId === 'string'
+    && (link.type === 'parent' || link.type === 'child' || link.type === 'blocks' || link.type === 'blocked_by')
+    ? [{ type: link.type, targetCardId: link.targetCardId }] : []));
+}
+
+/** Keep only fields the view uses. The wire rows also contain worker history and artifacts. */
 function cardOf(row: Row, boardId: string): WorkboardCard | null {
   const metadata = record(row.metadata) ? row.metadata : undefined;
   if (metadata?.archivedAt) return null;
@@ -65,12 +88,42 @@ function cardOf(row: Row, boardId: string): WorkboardCard | null {
     || (priority !== 'low' && priority !== 'normal' && priority !== 'high' && priority !== 'urgent')) {
     throw new Error('Invalid Workboard card');
   }
+  const links = linksOf(metadata?.links);
   return {
     id, boardId, title, status: status as WorkboardStatus, priority, createdAt, updatedAt,
     labels: Array.isArray(labels) ? labels.filter((label): label is string => typeof label === 'string') : [],
     ...(typeof notes === 'string' && { notes }),
     ...(typeof agentId === 'string' && { agentId }),
+    ...(links.length > 0 && { links }),
   };
+}
+
+/** One field at a time: the gateway moves a card by its own method, and patches the owner. */
+export type CardChange = { status: WorkboardStatus } | { agentId: string | null };
+
+/** What a change came to: the card as the gateway holds it now, if it is still on its board, and why it did not happen. */
+export interface CardOutcome {
+  card?: WorkboardCard;
+  problem?: string;
+  /** Nobody knows whether it happened, or the card left its board. Read the board again. */
+  unsure?: boolean;
+}
+
+/** The time the card was last seen at goes along, so a change somebody else made in between is not written over. */
+export async function changeCard(rpc: WorkboardRead, card: WorkboardCard, change: CardChange): Promise<CardOutcome> {
+  const seen = { id: card.id, expectedUpdatedAt: card.updatedAt };
+  try {
+    const result = await ('status' in change ? rpc(MOVE_CARD, { ...seen, ...change }) : rpc(UPDATE_CARD, { ...seen, patch: change }));
+    const row = record(result) ? result.card : undefined;
+    const next = record(row) ? cardOf(row, card.boardId) : null;
+    return next ? { card: next } : { unsure: true };
+  } catch (error) {
+    if (!isGatewayRefusal(error)) return { unsure: true, problem: 'The gateway did not answer.' };
+    if (error.code !== 'workboard_conflict') return { problem: error.message };
+    const row = record(error.details) ? error.details.card : undefined;
+    const now = record(row) ? cardOf(row, card.boardId) : null;
+    return { ...(now ? { card: now } : { unsure: true }), problem: 'The task changed in the meantime. Look at it again, then choose.' };
+  }
 }
 
 export interface BoardSnapshot {

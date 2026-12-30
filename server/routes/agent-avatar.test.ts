@@ -60,6 +60,12 @@ describe('GET /api/agent-avatar', () => {
     }
   });
 
+  it('lets the browser keep a picture whose address names its revision, and no other', async () => {
+    fetchMock.mockImplementation(async () => imageResponse());
+    expect((await request('/avatar/bruno?v=1724')).headers.get('Cache-Control')).toBe('private, max-age=604800');
+    expect((await request('/avatar/bruno')).headers.get('Cache-Control')).toBe('private, no-cache');
+  });
+
   it('fetches the gateway avatar with the gateway token and serves it same-origin', async () => {
     const res = await request('/avatar/bruno');
     expect(res.status).toBe(200);
@@ -79,6 +85,32 @@ describe('GET /api/agent-avatar', () => {
     expect((await request(path)).status).toBe(200);
     expect(fetchMock).toHaveBeenCalledWith(`http://127.0.0.1:18789${path}`, expect.anything());
   });
+
+  it('serves a picture by the agent id alone, behind the same checks', async () => {
+    const app = new Hono().route('/', agentAvatarRoutes);
+    const res = await app.request('/api/agent-avatar/bruno');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; sandbox");
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:18789/avatar/bruno',
+      expect.objectContaining({ headers: { Authorization: 'Bearer gw-token' }, redirect: 'manual' }),
+    );
+    fetchMock.mockClear();
+    for (const id of ['bad.id', 'a%2Fb', 'bruno%3Fnext%3D%2Fshare']) {
+      expect((await app.request(`/api/agent-avatar/${id}`)).status).toBe(400);
+    }
+    client.address = '203.0.113.7';
+    expect((await app.request('/api/agent-avatar/bruno')).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['a%2Favatar%2Fb', 'bruno%3Fv%3D1', '-bruno', 'bruno%0A', 'a'.repeat(65)])(
+    'takes no path or query for an agent id: %s', async (id) => {
+      const app = new Hono().route('/', agentAvatarRoutes);
+      expect((await app.request(`/api/agent-avatar/${id}`)).status).toBe(400);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('refuses a path outside the gateway avatar routes', async () => {
     for (const path of ['/avatar', '/avatar/../etc/passwd', 'https://tracker.example/pixel', '/workspace/bruno/avatar/x/extra', '/avatar/bruno?next=/share']) {
