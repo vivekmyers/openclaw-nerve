@@ -126,7 +126,25 @@ export default {
     const page = { id: 'nerve', label: 'Nerve' };
     const removePage = host.ui.registerPage({ ...page, mount });
     const removeNavigation = host.ui.registerNavigation({ ...page, page: { id: page.id } });
+    // The sidebar shows only pinned entries. Pin Nerve once per browser after the
+    // host's saved sidebar prefs have loaded; afterwards the user's choice wins.
+    const KEY = 'nerve.plugin.pinned.v2';
+    let done = false;
+    try { done = localStorage.getItem(KEY) === '1'; } catch {}
+    let tries = 0;
+    const timer = done ? null : setInterval(() => {
+      tries += 1;
+      try {
+        if (host.ui.isNavigationPinned?.(page.id)) {
+          if (tries > 3) { try { localStorage.setItem(KEY, '1'); } catch {} clearInterval(timer); }
+        } else {
+          host.ui.pinNavigation?.(page.id);
+        }
+      } catch {}
+      if (tries > 30) clearInterval(timer);
+    }, 1000);
     return () => {
+      if (timer) clearInterval(timer);
       removeNavigation();
       removePage();
     };
