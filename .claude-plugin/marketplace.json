@@ -6,7 +6,7 @@
       "name": "nerve",
       "source": "./integrations/openclaw-plugin",
       "description": "Nerve as an OpenClaw Control UI sidebar page.",
-      "version": "0.1.0"
+      "version": "0.2.1"
     }
   ]
 }
