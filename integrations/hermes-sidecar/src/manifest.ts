@@ -99,6 +99,11 @@ export const METHODS: readonly MethodEntry[] = [
   // skills
   m('skills.status', 'operator.read', 'implemented', 'skills'),
 
+  // OpenClaw Workboard plugin (not served by the Hermes sidecar)
+  m('workboard.boards.list', 'operator.read', 'unsupported', 'v1-out', 'Hermes does not expose OpenClaw Workboard boards'),
+  m('workboard.cards.list', 'operator.read', 'unsupported', 'v1-out', 'Hermes does not expose OpenClaw Workboard cards'),
+  m('workboard.cards.update', 'operator.write', 'unsupported', 'v1-out', 'Hermes cannot update OpenClaw Workboard cards'),
+
   // Left out of v1
   m('agents.create', 'operator.admin', 'unsupported', 'v1-out', 'Hermes profiles are created with its CLI; one sidecar fronts one profile'),
   m('agents.delete', 'operator.admin', 'unsupported', 'v1-out', 'Hermes profiles are removed with its CLI'),
@@ -107,6 +112,7 @@ export const METHODS: readonly MethodEntry[] = [
   m('approval.get', 'operator.approvals', 'unsupported', 'v1-out', 'Hermes exposes exec approvals, not native approval review evidence'),
   m('chat.pendingInputs.dismiss', 'operator.write', 'unsupported', 'v1-out', 'Hermes has no retained cancelled input records'),
   m('chat.pendingInputs.own', 'operator.sessions.read', 'unsupported', 'v1-out', 'Hermes has no viewer-owned pending input recovery'),
+  m('chat.predict', 'operator.write', 'unsupported', 'v1-out', 'Hermes does not provide composer predictions; Nerve only offers them when advertised'),
   m('chat.steerNow', 'operator.write', 'unsupported', 'v1-out', 'Hermes cannot steer a queued OpenClaw submission by identity'),
   m('openclaw.approval.list', 'operator.approvals', 'unsupported', 'v1-out', 'Hermes has no OpenClaw system approval queue'),
   m('plugin.approval.list', 'operator.approvals', 'unsupported', 'v1-out', 'Hermes has no OpenClaw plugin approval queue'),
@@ -170,6 +176,7 @@ export const EVENTS: readonly EventEntry[] = [
   { kind: 'event', name: 'openclaw.approval.resolved', status: 'unsupported', owner: 'v1-out', reason: 'Hermes has no openclaw approval queue' },
   { kind: 'event', name: 'plugin.approval.requested', status: 'unsupported', owner: 'v1-out', reason: 'Hermes has no plugin approval queue' },
   { kind: 'event', name: 'plugin.approval.resolved', status: 'unsupported', owner: 'v1-out', reason: 'Hermes has no plugin approval queue' },
+  { kind: 'event', name: 'plugin.workboard.changed', status: 'unsupported', owner: 'v1-out', reason: 'Only the OpenClaw Workboard plugin emits card and session revision notifications' },
   { kind: 'event', name: 'progressCard.changed', status: 'unsupported', owner: 'v1-out', reason: 'Hermes does not publish native progress cards' },
   { kind: 'event', name: 'session.tool', status: 'unsupported', owner: 'v1-out', reason: 'Every client that may read sessions already gets a run\'s tool frames as `agent`' },
   { kind: 'event', name: 'presence', status: 'unsupported', owner: 'v1-out', reason: 'Nerve has no listener for it (only a type in src/types.ts)' },

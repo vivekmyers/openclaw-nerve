@@ -14,9 +14,18 @@ import { METHOD_GROUPS } from '../src/methods/index.js';
 import { PROTOCOL_EVENTS } from '../src/protocol/endpoint.js';
 import { MethodRegistry } from '../src/protocol/registry.js';
 import { TOOL_HANDLERS } from '../src/tools/invoke.js';
+import { readVendored } from './conformance/protocol-diff.js';
 import { schema } from './helpers/schema.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const { methods: publishedScopes } = readVendored().names;
+
+// Workboard declares these scopes in its OpenClaw plugin, not in the core protocol.
+const workboardScopes = new Map([
+  ['workboard.boards.list', 'operator.read'],
+  ['workboard.cards.list', 'operator.read'],
+  ['workboard.cards.update', 'operator.write'],
+]);
 
 /**
  * Gateway methods named as the first argument of an RPC call in some source text: a string literal,
@@ -86,20 +95,42 @@ describe('manifest', () => {
     }
   });
 
+  it('records chat prediction as unsupported without advertising it', () => {
+    expect(METHODS.find((entry) => entry.name === 'chat.predict')).toMatchObject({ status: 'unsupported', owner: 'v1-out' });
+    expect(registry.methods()).not.toContain('chat.predict');
+  });
+
+  it('records Workboard methods as unsupported at the plugin scopes', () => {
+    for (const [name, scope] of workboardScopes) {
+      expect(METHODS.find((entry) => entry.name === name), name).toMatchObject({ status: 'unsupported', owner: 'v1-out', scope });
+      expect(registry.methods()).not.toContain(name);
+    }
+  });
+
+  it('records the Workboard notification as an unsupported gateway event', () => {
+    const name = 'plugin.workboard.changed';
+    expect(EVENTS.find((entry) => entry.name === name)).toMatchObject({ status: 'unsupported', owner: 'v1-out' });
+    expect(registry.events()).not.toContain(name);
+  });
+
   it('gives each method the scope the published schema gives it', () => {
     for (const entry of METHODS) {
-      const published = schema.methods[entry.name]?.scope;
+      // The default schema contains only a subset of methods. A supplied full schema is authoritative.
+      const inSchema = Object.hasOwn(schema.methods, entry.name);
+      const inNames = !process.env.HERMES_SIDECAR_PROTOCOL_SCHEMA && Object.hasOwn(publishedScopes, entry.name);
+      const published = inSchema ? schema.methods[entry.name].scope : inNames ? publishedScopes[entry.name] : undefined;
       // The pinned 2026.12.2 release predates viewer-only recovery. Pin its
       // newer scope explicitly and still compare any schema that includes it.
       if (entry.name === 'chat.pendingInputs.own') {
         expect(entry).toMatchObject({ status: 'unsupported', owner: 'v1-out', scope: 'operator.sessions.read' });
         expect(implementedMethods()).not.toContain(entry.name);
-        if (!Object.hasOwn(schema.methods, entry.name)) continue;
+        if (!inSchema && !inNames) continue;
       }
       if (entry.name === 'better-prompt.session.v1') {
         expect(published).toBeUndefined();
         continue;
       }
+      if (workboardScopes.has(entry.name) && !inSchema && !inNames) continue;
       expect(entry.scope, entry.name).toBe(published);
     }
   });

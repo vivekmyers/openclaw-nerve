@@ -104,7 +104,10 @@ describe('dispatch', () => {
   it('answers unknown and unadvertised methods with the exact text Nerve matches', async () => {
     h = await startHarness();
     const c = await h.client();
-    for (const method of ['agents.create', 'talk.catalog', 'no.such.method', 'better-prompt.session.v1']) {
+    for (const method of [
+      'agents.create', 'talk.catalog', 'no.such.method', 'better-prompt.session.v1', 'chat.predict',
+      'workboard.boards.list', 'workboard.cards.list', 'workboard.cards.update',
+    ]) {
       await expect(c.request(method, {})).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: `unknown method: ${method}` });
     }
     await expect(c.request('connect', {})).rejects.toMatchObject({ message: 'already connected' });
