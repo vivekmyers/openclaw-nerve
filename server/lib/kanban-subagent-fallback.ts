@@ -14,7 +14,14 @@
 
 import { randomUUID } from 'node:crypto';
 import { kanbanRootAgentId, resolveKanbanAssigneeRootSessionKey } from './kanban-assignee.js';
-import { gatewayRpcCall } from './gateway-rpc.js';
+import { gatewayRpcCall, GatewayRpcTransportError } from './gateway-rpc.js';
+
+const LAUNCH_TIMEOUT_MS = 60_000;
+
+function uncertain(error: unknown): boolean {
+  return error instanceof GatewayRpcTransportError
+    || /timeout|timed out|connection closed|socket hang up|shutting down|econnreset|epipe/i.test(String(error));
+}
 
 export interface KanbanFallbackLaunchResult {
   /** Deterministic correlation key stored on the task run link. */
@@ -68,16 +75,35 @@ export async function launchKanbanFallbackSubagentViaRpc(params: {
   parentSessionKey: string;
   model?: string;
   thinking?: string;
+  beforeSend?: (ids: { childSessionKey: string; runId: string }) => Promise<boolean>;
 }): Promise<KanbanFallbackLaunchResult> {
   const sessionKey = buildKanbanFallbackRunKey(params.label);
   const childSessionKey = buildChildSessionKey(params.parentSessionKey);
 
-  const createResponse = await gatewayRpcCall('sessions.create', {
-    key: childSessionKey,
-    parentSessionKey: params.parentSessionKey,
-    label: params.label,
-    ...(params.model ? { model: params.model } : {}),
-  }) as { key?: string; sessionKey?: string; sessionId?: string };
+  let createResponse: { key?: string; sessionKey?: string; sessionId?: string };
+  try {
+    createResponse = await gatewayRpcCall('sessions.create', {
+      key: childSessionKey,
+      parentSessionKey: params.parentSessionKey,
+      label: params.label,
+      ...(params.model ? { model: params.model } : {}),
+    }, LAUNCH_TIMEOUT_MS) as typeof createResponse;
+  } catch (error) {
+    if (!uncertain(error)) throw error;
+    // Creation alone never sends the task. Only continue on the original, unused child.
+    const response = await gatewayRpcCall('sessions.describe', { key: childSessionKey }, LAUNCH_TIMEOUT_MS)
+      .catch(() => null) as { session?: {
+        key?: string; sessionId?: string; label?: string; parentSessionKey?: string;
+        activeRunIds?: string[]; hasActiveRun?: boolean; hasMessages?: boolean; status?: string;
+        startedAt?: number; endedAt?: number;
+      } } | null;
+    const child = response?.session;
+    if (!child || child.key !== childSessionKey || !child.sessionId || child.label !== params.label
+      || child.parentSessionKey !== params.parentSessionKey || child.hasMessages !== false
+      || !Array.isArray(child.activeRunIds) || child.activeRunIds.length || child.hasActiveRun
+      || child.status || child.startedAt != null || child.endedAt != null) throw error;
+    createResponse = child;
+  }
 
   const resolvedChildSessionKey = typeof createResponse.key === 'string' && createResponse.key.trim()
     ? createResponse.key
@@ -85,33 +111,37 @@ export async function launchKanbanFallbackSubagentViaRpc(params: {
       ? createResponse.sessionKey
       : childSessionKey;
 
+  const runId = `kanban-subagent-${Date.now()}-${randomUUID().slice(0, 8)}`;
+  if (params.beforeSend && !await params.beforeSend({ childSessionKey: resolvedChildSessionKey, runId })) {
+    throw new Error('Task run ended before send');
+  }
+
   let sendResponse: { runId?: string };
   try {
     sendResponse = await gatewayRpcCall('sessions.send', {
       key: resolvedChildSessionKey,
       message: params.task,
       ...(params.thinking ? { thinking: params.thinking } : {}),
-      idempotencyKey: `kanban-subagent-${Date.now()}-${randomUUID().slice(0, 8)}`,
-    }) as { runId?: string };
+      idempotencyKey: runId,
+    }, LAUNCH_TIMEOUT_MS) as { runId?: string };
   } catch (error) {
-    // Also after a timeout, when the gateway may have taken the task: the card goes back to To Do
-    // and nothing tracks this child, so a second run would work on the same task beside it. The run
-    // is stopped first, because Hermes refuses to delete a session that is working.
-    try {
-      await gatewayRpcCall('chat.abort', { sessionKey: resolvedChildSessionKey }, 5_000);
-    } catch {
-      // There may be no run to stop; the delete below is still tried.
+    // An acknowledgement can arrive after the socket deadline. Keep observing this exact
+    // child instead of cancelling an accepted send or starting another worker.
+    if (uncertain(error)) {
+      console.warn(`[kanban] Send outcome unknown; watching ${resolvedChildSessionKey} (${runId})`);
+      sendResponse = { runId };
+    } else {
+      try {
+        await gatewayRpcCall('sessions.delete', {
+          key: resolvedChildSessionKey,
+          ...(createResponse.sessionId ? { expectedSessionId: createResponse.sessionId } : {}),
+          deleteTranscript: true,
+        });
+      } catch {
+        // Preserve the original rejection.
+      }
+      throw error;
     }
-    try {
-      await gatewayRpcCall('sessions.delete', {
-        key: resolvedChildSessionKey,
-        ...(createResponse.sessionId ? { expectedSessionId: createResponse.sessionId } : {}),
-        deleteTranscript: true,
-      });
-    } catch {
-      // Best-effort cleanup only; preserve the original launch failure.
-    }
-    throw error;
   }
 
   return {

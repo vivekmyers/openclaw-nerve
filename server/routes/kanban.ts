@@ -45,7 +45,7 @@ import { invokeGatewayTool } from '../lib/gateway-client.js';
 import { gatewayRpcCall } from '../lib/gateway-rpc.js';
 import { listPollSessions } from '../lib/list-poll-sessions.js';
 import { pollDelayMs } from '../lib/gateway-poll.js';
-import { gatewayLacks, gatewayUnsupportedAction } from '../lib/gateway-support.js';
+import { gatewayLacks, gatewayLists, gatewayUnsupportedAction } from '../lib/gateway-support.js';
 import { withMutex } from '../lib/mutex.js';
 import { parseKanbanMarkers, stripKanbanMarkers } from '../lib/parseMarkers.js';
 import {
@@ -715,6 +715,25 @@ function pollSessionCompletion(
   trackTimeout(poll, 3_000);
 }
 
+// null means a legacy gateway needs a list scan. An empty array is an authoritative miss.
+async function exactSessions(key: string): Promise<GatewaySessionSummary[] | null> {
+  if (!await gatewayLists('sessions.describe')) return null;
+  const { session } = await gatewayRpcCall('sessions.describe', { key }) as { session?: GatewaySessionSummary };
+  return session && getSessionKey(session) === key ? [session] : [];
+}
+
+async function parentExists(key: string): Promise<boolean> {
+  const exact = await exactSessions(key);
+  if (exact) return exact.length > 0;
+  for (const filter of [{ activeMinutes: PARENT_ROOT_LOOKUP_ACTIVE_MINUTES }, {}]) {
+    const { sessions } = await gatewayRpcCall('sessions.list', {
+      ...filter, limit: PARENT_ROOT_LOOKUP_SESSIONS_LIMIT,
+    }) as { sessions?: GatewaySessionSummary[] };
+    if (Array.isArray(sessions) && sessions.some(session => getSessionKey(session) === key)) return true;
+  }
+  return false;
+}
+
 /** Poll a task's child session under its agent root until the task finishes. */
 function pollFallbackSessionCompletion(
   store: ReturnType<typeof getKanbanStore>,
@@ -747,9 +766,8 @@ function pollFallbackSessionCompletion(
       }
 
       const storedChildKey = task.run?.childSessionKey ?? task.run?.sessionId ?? identity.childSessionKey;
-      // Read pages until the target child is found so gateways with >200 active sessions do not
-      // truncate after page 1.
-      const sessions = await listPollSessions<GatewaySessionSummary>((listed) => (
+      const exact = storedChildKey ? await exactSessions(storedChildKey) : null;
+      const sessions = exact ?? await listPollSessions<GatewaySessionSummary>((listed) => (
         storedChildKey
           ? listed.some((candidate) => getSessionKey(candidate) === storedChildKey)
           : resumed
@@ -1873,22 +1891,7 @@ async function startTaskRun(store: ReturnType<typeof getKanbanStore>, id: string
       throw new VersionConflictError(existing.version, existing);
     }
     const parentSessionKey = await launchRoot(existing.assignee);
-    const recentSessionsResponse = await gatewayRpcCall('sessions.list', {
-      activeMinutes: PARENT_ROOT_LOOKUP_ACTIVE_MINUTES,
-      limit: PARENT_ROOT_LOOKUP_SESSIONS_LIMIT,
-    }) as { sessions?: GatewaySessionSummary[] };
-    const recentSessions = Array.isArray(recentSessionsResponse.sessions) ? recentSessionsResponse.sessions : [];
-
-    let parentSessionExists = recentSessions.some((session) => getSessionKey(session) === parentSessionKey);
-    if (!parentSessionExists) {
-      const fullSessionsResponse = await gatewayRpcCall('sessions.list', {
-        limit: PARENT_ROOT_LOOKUP_SESSIONS_LIMIT,
-      }) as { sessions?: GatewaySessionSummary[] };
-      const fullSessions = Array.isArray(fullSessionsResponse.sessions) ? fullSessionsResponse.sessions : [];
-      parentSessionExists = fullSessions.some((session) => getSessionKey(session) === parentSessionKey);
-    }
-
-    if (!parentSessionExists) {
+    if (!await parentExists(parentSessionKey)) {
       throw new KanbanExecutionPreflightError(`Parent agent session not found: ${parentSessionKey}`);
     }
 
@@ -1940,6 +1943,7 @@ async function startTaskRun(store: ReturnType<typeof getKanbanStore>, id: string
         parentSessionKey: fallbackLaunch.parentSessionKey,
         model: fallbackLaunch.model,
         thinking: fallbackLaunch.thinking,
+        beforeSend: async ids => (await store.attachRunIdentifiers(id, fallbackLaunch.sessionKey, ids)) !== null,
       });
 
       if (launchResult.sessionKey !== fallbackLaunch.sessionKey) {

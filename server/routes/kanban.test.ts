@@ -110,6 +110,7 @@ async function buildApp(options: { invokeGatewayToolMock?: GatewayToolMock; gate
     invokeGatewayTool: invokeGatewayToolMock,
   }));
   vi.doMock('../lib/gateway-rpc.js', () => ({
+    GatewayRpcTransportError: class extends Error {},
     gatewayRpcCall: gatewayRpcMock,
   }));
 
@@ -1040,6 +1041,49 @@ describe('POST /api/kanban/tasks/:id/execute', () => {
     expect((await execute()).status).toBe(409);
     const { launchKanbanFallbackSubagentViaRpc } = await import('../lib/kanban-subagent-fallback.js');
     expect(launchKanbanFallbackSubagentViaRpc).not.toHaveBeenCalled();
+  });
+
+  it('journals the exact child before send and follows a lost acknowledgement through Review', async () => {
+    vi.doUnmock('../lib/kanban-subagent-fallback.js');
+    let child = '';
+    let sent = '';
+    let persisted: KanbanTask['run'];
+    const methods: string[] = [];
+    const app = await buildApp({ gatewayRpcMock: async (method, params) => {
+      methods.push(method);
+      if (method === 'sessions.describe') return {
+        session: params?.key === child ? { key: child, status: 'done', runId: sent } : { key: 'agent:reviewer:main' },
+      };
+      if (method === 'sessions.create') {
+        child = String(params?.key);
+        return { key: child };
+      }
+      if (method === 'sessions.send' && params?.key === child) {
+        persisted = JSON.parse(await fs.promises.readFile(path.join(tmpDir, 'tasks.json'), 'utf8')).tasks[0].run;
+        sent = String(params.idempotencyKey);
+        throw new Error('Gateway RPC timeout after 60000ms calling sessions.send');
+      }
+      if (method === 'sessions.get') return { messages: [{ role: 'assistant', content: 'Recovered result', stopReason: 'stop' }] };
+      return {};
+    } });
+    const { setGatewayMethodProbe } = await import('../lib/gateway-support.js');
+    setGatewayMethodProbe({
+      known: () => false, afterConnect: async () => false,
+      listsAfterConnect: async method => method === 'sessions.describe',
+    });
+    const task = await createTask(app, { status: 'todo', assignee: 'agent:reviewer' });
+    vi.useFakeTimers();
+    const url = `/api/kanban/tasks/${task.id}`;
+    expect((await app.request(`${url}/execute`, json({ version: task.version }))).status).toBe(200);
+    await waitInRealTime(() => expect(sent).toMatch(/^kanban-subagent-/));
+    expect(persisted).toMatchObject({ status: 'running', childSessionKey: child, runId: sent });
+    expect((await app.request(`${url}/execute`, json({}))).status).toBe(409);
+    await waitInRealTime(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await (await app.request(url)).json()).toMatchObject({ status: 'review', result: 'Recovered result' });
+    });
+    expect(methods).not.toContain('sessions.list');
+    expect(methods.filter(m => ['sessions.create', 'sessions.delete', 'chat.abort'].includes(m))).toEqual(['sessions.create']);
   });
 
   it('routes assigned execution through the owning root session with a 1-week preflight lookup', async () => {
