@@ -631,10 +631,10 @@ describe('InputBar', () => {
     });
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
 
-    // The send is still going out: the file chip is still in the composer and the
-    // textarea is empty. Enter again (the phone's return key) and the Send button
-    // must not send the file a second time.
-    expect(screen.getByText('report.pdf')).toBeInTheDocument();
+    // The send is still going out: the file chip has left the composer with the text.
+    // Enter again (the phone's return key) and the Send button must not send the file
+    // a second time.
+    expect(screen.queryByText('report.pdf')).not.toBeInTheDocument();
     expect(textarea.value).toBe('');
     fireEvent.keyDown(textarea, { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: 'Preparing attachments...' }));

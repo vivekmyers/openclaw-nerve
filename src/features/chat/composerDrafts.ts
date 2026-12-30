@@ -28,6 +28,8 @@ interface Outgoing {
   text: string;
   reply?: ReplyContext;
   hadFiles: boolean;
+  /** The staged files going out with it. The box hides them while it is on its way. */
+  sentIds?: ReadonlySet<string>;
   /** What the gateway records it under. Without one it has not gone out. */
   sendKey?: string;
 }

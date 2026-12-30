@@ -100,7 +100,7 @@ export function InputBar({
   const questionRef = useRef(question);
   const draft = useMemo(() => composerDraftFor(currentSession ?? ''), [currentSession]);
   const {
-    text: draftText, stagedAttachments, attachmentError, answering, recordings, unknown, reply,
+    text: draftText, stagedAttachments, attachmentError, answering, recordings, unknown, reply, outgoing,
     sending: isPreparingInline, staging: stagingUploadCount,
   } = useSyncExternalStore(draft.subscribe, draft.read, draft.read);
   const { setAttachments: setStagedAttachments, setError: setAttachmentError } = draft;
@@ -509,7 +509,7 @@ export function InputBar({
       }
       draft.update({
         text: '', answering: undefined, ...(context ? { reply: undefined } : {}),
-        outgoing: { text, reply: context, hadFiles: sentIds.size > 0 },
+        outgoing: { text, reply: context, hadFiles: sentIds.size > 0, sentIds },
       });
       if (here) {
         resetTabCompletion();
@@ -677,6 +677,10 @@ export function InputBar({
   };
 
   // ─── What it says ─────────────────────────────────────────────────────────
+  // Files leave the box with the text when it is sent: the gateway can take seconds to accept a
+  // message with files. A send that fails brings them back, since they are only hidden meanwhile.
+  const inFlight = outgoing?.sentIds;
+  const boxFiles = inFlight?.size ? stagedAttachments.filter((item) => !inFlight.has(item.id)) : stagedAttachments;
   const preparing = isPreparingInline || isStagingAttachments;
   const empty = shown.trim() === '' && stagedAttachments.length === 0;
   const command = shown.startsWith('/') && asMessage;
@@ -728,7 +732,7 @@ export function InputBar({
         <BetterCard run={better.run} onCancel={better.cancel} onDismiss={better.dismiss} onApply={better.apply} onUndo={better.undo} />
       )}
       <AttachedFiles
-        items={stagedAttachments}
+        items={boxFiles}
         onRemove={removeStagedAttachment}
         onPreviewFailed={(id) => setStagedAttachments((items) => items.map((item) => (item.id === id
           ? { ...item, previewUrl: undefined, previewFailed: true } : item)))}

@@ -214,6 +214,22 @@ describe('InputBar with a Gateway that takes files', () => {
       expect(sentPayload(onSend).gatewayFiles?.map((file) => file.origin)).toEqual(['paste']);
     });
 
+    it('takes the files out of the box as soon as it is sent, and puts them back if the send fails', async () => {
+      let settle: (result: SendResult) => void = () => {};
+      const onSend = vi.fn(() => new Promise<SendResult>((resolve) => { settle = resolve; }));
+      render(<InputBar onSend={onSend} />);
+      paste({ kind: 'file', file: fileOf('shot.png', 'image/png', 900) });
+      await waitFor(() => expect(screen.getByText('shot.png')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByLabelText('Send message'));
+
+      await waitFor(() => expect(onSend).toHaveBeenCalled());
+      // The Gateway has not accepted it yet; the chip is already gone
+      expect(screen.queryByText('shot.png')).not.toBeInTheDocument();
+      await act(async () => { settle({ ok: false, error: 'nope' }); });
+      await waitFor(() => expect(screen.getByText('shot.png')).toBeInTheDocument());
+    });
+
     it('leaves a paste of text alone', () => {
       render(<InputBar onSend={vi.fn()} />);
 
