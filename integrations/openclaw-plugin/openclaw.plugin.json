@@ -2,7 +2,7 @@
   "id": "nerve",
   "name": "Nerve",
   "description": "Nerve, the full OpenClaw cockpit (chat, voice, kanban, files, terminals), as a Control UI sidebar page.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "activation": { "onStartup": true },
   "uiCapabilities": ["page", "navigation"],
   "catalog": { "sidebar": true },

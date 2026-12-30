@@ -97,6 +97,25 @@ function mount(container, context) {
     if (base && !frame.hidden) frame.src = target();
   });
 
+  // Fill the whole content area: drop the host's page padding while Nerve is
+  // mounted and size the frame to the visible area of <main>.
+  const main = container.closest?.('main') || document.querySelector('main.content');
+  const saved = main ? { padding: main.style.padding, overflow: main.style.overflow } : null;
+  const fit = () => {
+    if (!main) return;
+    const top = root.getBoundingClientRect().top - main.getBoundingClientRect().top;
+    root.style.height = `${Math.max(0, main.clientHeight - Math.max(0, top))}px`;
+  };
+  let resize = null;
+  if (main) {
+    main.style.padding = '0';
+    main.style.overflow = 'hidden';
+    root.classList.add('nerve-plugin--fill');
+    resize = new ResizeObserver(fit);
+    resize.observe(main);
+    requestAnimationFrame(fit);
+  }
+
   (async () => {
     const config = await readConfig(host);
     if (disposed) return;
@@ -114,6 +133,8 @@ function mount(container, context) {
     dispose() {
       disposed = true;
       watcher.disconnect();
+      resize?.disconnect();
+      if (main && saved) { main.style.padding = saved.padding; main.style.overflow = saved.overflow; }
       frame.src = 'about:blank';
       root.remove();
     },
