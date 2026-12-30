@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { ImagePlus, X } from 'lucide-react';
+import { ClipboardPaste, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ToolButton } from '@/components/ui/ToolButton';
 import { PanelPart, useChanges } from '@/features/workspace/panel';
@@ -21,7 +21,7 @@ function imagesOf(list: FileList | File[] | null | undefined): File[] {
 }
 
 /**
- * The images attached to a task. A screenshot is added by picker, by dropping it on the strip, or by
+ * The images attached to a task. A screenshot is added by the Upload picker, the Paste button, by dropping it on the strip, or by
  * pasting it while the strip has the focus. The agent the task runs on reads them by their paths.
  */
 export function TaskAttachments({ task, onAttach, onRemove }: TaskAttachmentsProps) {
@@ -46,6 +46,28 @@ export function TaskAttachments({ task, onAttach, onRemove }: TaskAttachmentsPro
 
   const takeFrom = useCallback((list: FileList | File[] | null | undefined) => {
     void take(imagesOf(list));
+  }, [take]);
+
+  /** Reads image items off the system clipboard, for the Paste button. */
+  const pasteFromClipboard = useCallback(async () => {
+    setFailed('');
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        files.push(new File([blob], `pasted-${Date.now()}.${type.split('/')[1] || 'png'}`, { type }));
+      }
+      if (files.length === 0) {
+        setFailed('No image on the clipboard.');
+        return;
+      }
+      await take(files);
+    } catch {
+      setFailed('Could not read the clipboard.');
+    }
   }, [take]);
 
   return (
@@ -93,13 +115,17 @@ export function TaskAttachments({ task, onAttach, onRemove }: TaskAttachmentsPro
           }}
         />
         <Button {...changes} variant="outline" size="row" busy={busy} onClick={() => picker.current?.click()}>
-          <ImagePlus aria-hidden="true" />
-          Add image
+          <Upload aria-hidden="true" />
+          Upload
+        </Button>
+        <Button {...changes} variant="outline" size="row" disabled={busy} onClick={() => { void pasteFromClipboard(); }}>
+          <ClipboardPaste aria-hidden="true" />
+          Paste
         </Button>
       </div>
       {failed && <p role="alert" className="type-small mt-[0.5333rem] text-red-text">{failed}</p>}
       {attachments.length === 0 && !failed && (
-        <p className="type-small mt-[0.5333rem] text-muted-foreground">Drop or paste a screenshot here, or add one with the button.</p>
+        <p className="type-small mt-[0.5333rem] text-muted-foreground">Or drop a screenshot here.</p>
       )}
     </PanelPart>
   );
