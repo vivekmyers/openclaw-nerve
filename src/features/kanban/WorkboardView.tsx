@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronLeft, RefreshCw, SquareKanban } from 'lucide-react';
+import { ChevronLeft, Network, RefreshCw, SquareKanban } from 'lucide-react';
 import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
 import { ToolButton } from '@/components/ui/ToolButton';
 import { WordButton } from '@/components/ui/WordButton';
 import { useAgents } from '@/features/sessions/useAgents';
 import { PanelBar, PanelScroll, PanelSearch } from '@/features/workspace/panel';
 import { useBackHandler } from '@/hooks/useBackHandler';
+import { TOGGLE_GRAPH_EVENT } from '@/hooks/useAppKeys';
 import { useMinute } from '@/hooks/useMinute';
 import { formatClock, formatDate } from '@/lib/timeWords';
 import { LaneNames } from './LaneNames';
@@ -99,6 +100,13 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
   const list = useMemo(() => ({ names: new Map(boards.map(({ id, name }) => [id, name])), people: new People(agents) }), [boards, agents]);
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'list' | 'graph'>('list');
+  // `v`, or g then g, on the board of the Tasks view; the one beside a chat keeps its view
+  useEffect(() => {
+    if (stacked) return;
+    const toggle = () => setView((shown) => (shown === 'graph' ? 'list' : 'graph'));
+    window.addEventListener(TOGGLE_GRAPH_EVENT, toggle);
+    return () => window.removeEventListener(TOGGLE_GRAPH_EVENT, toggle);
+  }, [stacked]);
   const triage = useTriageDeps(cards, refresh, typeof boardId === "string" ? boardId : null);
   const query = search.trim().toLowerCase();
   const lanes = useMemo(() => {
@@ -149,7 +157,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           <PanelSearch label="Search tasks" value={search} onChange={setSearch} />
           <ToolButton pressed={showDone} label="Show completed" onClick={() => setShowDone(!showDone)}
             word={<>Done <span className="min-w-[5ch] tabular-nums">{done}</span></>} />
-          <ToolButton pressed={view === 'graph'} label="Show linked cards as a graph" word="Graph" onClick={() => setView(view === 'graph' ? 'list' : 'graph')} />
+          <ToolButton icon={Network} pressed={view === 'graph'} label="Show linked cards as a graph" word="Graph" title={stacked ? undefined : 'Show linked cards as a graph (V)'} aria-keyshortcuts={stacked ? undefined : 'V'} onClick={() => setView(view === 'graph' ? 'list' : 'graph')} />
           {triage.canWrite && <ToolButton pressed={triage.enabled} label="Add inferred dependencies to cards in triage" word="Auto-link" onClick={() => triage.setEnabled(!triage.enabled)} />}
           <ToolButton icon={RefreshCw} label="Refresh Workboard" disabled={refreshing || loading} onClick={refresh} />
         </header>

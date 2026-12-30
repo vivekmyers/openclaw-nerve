@@ -740,7 +740,7 @@ export function SessionList({
             {rows.length > 0 && <div className="agents-rule" />}
             <div className="agents-foot">
               {onSpawn ? (
-                <button type="button" className="new-agent focus-inside" {...changes} onClick={() => setSpawnOpen(true)}>
+                <button type="button" className="new-agent focus-inside" title="New agent (N or ⇧⌘O)" aria-keyshortcuts="N Shift+Meta+O" {...changes} onClick={() => setSpawnOpen(true)}>
                   <span className="agent-key" data-state="off" data-dashed="" aria-hidden="true"><Plus /></span>
                   New agent
                 </button>

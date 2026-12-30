@@ -52,6 +52,7 @@ import { ConnectDialog } from '@/features/connect/ConnectDialog';
 import { PushSubscriptionSync } from '@/push/PushSubscriptionSync';
 import { getContextLimit } from '@/lib/constants';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { TOGGLE_GRAPH_EVENT, useAppKeys } from '@/hooks/useAppKeys';
 import { useBackHandler } from '@/hooks/useBackHandler';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -116,6 +117,7 @@ import { fetchGatewayRoute, useGatewayLacks, useSubagentSpawnAbsent, workspaceFi
 // Lazy-loaded features (not needed in initial bundle)
 const SettingsDrawer = lazy(() => import('@/features/settings/SettingsDrawer').then(m => ({ default: m.SettingsDrawer })));
 const CommandPalette = lazy(() => import('@/features/command-palette/CommandPalette').then(m => ({ default: m.CommandPalette })));
+const ShortcutsPanel = lazy(() => import('@/features/attention/ShortcutsPanel').then(m => ({ default: m.ShortcutsPanel })));
 
 // Lazy-loaded side panels
 const SessionList = lazy(() => import('@/features/sessions/SessionList').then(m => ({ default: m.SessionList })));
@@ -583,6 +585,7 @@ export default function App({ onLogout }: AppProps) {
   const [attentionMounted, setAttentionMounted] = useState(() => viewMode === 'attention');
   const [chatMounted, setChatMounted] = useState(() => viewMode === 'chat');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [paletteMounted, setPaletteMounted] = useState(false);
   if (viewMode === 'chat' && !chatMounted) setChatMounted(true);
   // Models is a tab of Settings. Its store is kept here, so changes nobody saved yet survive closing Settings
@@ -1494,8 +1497,23 @@ export default function App({ onLogout }: AppProps) {
     }
   }, [sessions, pinnedKeys, unreadSessions, currentSession, hiddenRows]);
 
+  // New task, new agent, search, g t / g c, the graph and `?`: letters rest while typing and on the Desk
+  const appKeys = useAppKeys({
+    newTask: openCreateTask,
+    newAgent: openSpawnDialog,
+    search: () => {
+      if (viewMode !== 'kanban') return openSearch();
+      document.querySelector<HTMLInputElement>('.task-board:not([data-stacked]) input[type="search"]')?.focus();
+    },
+    goTasks: () => chooseViewMode('kanban'),
+    goChat: () => chooseViewMode('chat'),
+    toggleGraph: () => window.dispatchEvent(new Event(TOGGLE_GRAPH_EVENT)),
+    toggleHelp: () => setKeysOpen(open => !open),
+  }, { view: viewMode, tasks: kanbanVisible, agents: !spawnAbsent });
+
   // Global keyboard shortcuts
   useKeyboardShortcuts([
+    ...appKeys,
     ...(nextUnread && viewMode === 'chat' ? [{
       key: 'ArrowDown', alt: true, skipInEditor: true,
       when: (event: KeyboardEvent) => !isModalDialogOpen() && agentSwitchKeyApplies(event),
@@ -2261,6 +2279,12 @@ export default function App({ onLogout }: AppProps) {
             />
           </Suspense>
         </PanelErrorBoundary>
+      )}
+
+      {keysOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsPanel open place="app" onClose={() => setKeysOpen(false)} />
+        </Suspense>
       )}
 
       {/* Reset Session Confirmation */}

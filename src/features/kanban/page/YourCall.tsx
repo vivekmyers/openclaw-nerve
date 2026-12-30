@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Keycap } from '@/components/ui/Keycap';
 import { TextBox } from '@/components/ui/input';
 import { PanelPart, useChanges } from '@/features/workspace/panel';
 
@@ -28,6 +29,26 @@ export function YourCall({ agentName, main, note, onNote, onAttachImages, onAppr
   const written = note.trim().length > 0;
   const missing = asked && !written;
   const hint = agentName ? `Tell ${agentName} what to change` : 'Say what to change';
+  const latest = useRef({ note, onSendBack });
+  useEffect(() => {
+    latest.current = { note, onSendBack };
+  });
+  const sendBack = () => {
+    const said = latest.current.note.trim();
+    if (said) return latest.current.onSendBack(said);
+    setAsked(true);
+    box.current?.focus();
+  };
+  // ⌘↵ pressed while images were still going up sends once they are attached, and once the page
+  // has the version of the task they made, or the board would turn the note down as out of date
+  const sendAfterUpload = useRef<false | 'asked' | 'ready'>(false);
+  // Read through a call: a key press can change it while the paste waits for the upload
+  const queued = () => sendAfterUpload.current;
+  useEffect(() => {
+    if (uploading || sendAfterUpload.current !== 'ready') return;
+    sendAfterUpload.current = false;
+    sendBack();
+  });
   return (
     <PanelPart name="Your call" data-stands="review">
       <TextBox
@@ -53,18 +74,30 @@ export function YourCall({ agentName, main, note, onNote, onAttachImages, onAppr
           if (!files.length) return;
           event.preventDefault();
           if (uploading || changes['aria-disabled']) return;
+          sendAfterUpload.current = false;
           setUploading(true);
           setFailed(false);
           setMessage('Attaching images…');
           try {
             await onAttachImages(files);
             setMessage(files.length === 1 ? 'Image attached to task.' : 'Images attached to task.');
+            if (queued() === 'asked') sendAfterUpload.current = 'ready';
           } catch (error) {
             setFailed(true);
             setMessage(error instanceof Error ? error.message : 'Could not attach the image.');
           } finally {
+            if (queued() === 'asked') sendAfterUpload.current = false;
             setUploading(false);
           }
+        }}
+        onKeyDown={(event) => {
+          // ⌘↵ or Ctrl+↵ sends back from the note; a plain ↵ stays a new line
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (changes['aria-disabled']) return;
+          if (uploading) sendAfterUpload.current = 'asked';
+          else sendBack();
         }}
         onChange={(event) => onNote(event.target.value)}
       />
@@ -76,13 +109,12 @@ export function YourCall({ agentName, main, note, onNote, onAttachImages, onAppr
           {...changes}
           disabled={uploading}
           variant={main && written ? 'main' : 'outline'}
-          onClick={() => {
-            if (written) return onSendBack(note.trim());
-            setAsked(true);
-            box.current?.focus();
-          }}
+          title="Send back (⌘↵ in the note)"
+          aria-keyshortcuts="Meta+Enter"
+          onClick={sendBack}
         >
           Send back
+          <Keycap>⌘↵</Keycap>
         </Button>
       </div>
     </PanelPart>

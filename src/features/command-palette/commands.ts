@@ -1,4 +1,5 @@
 import type { Command } from './types';
+import { APP_KEY_HINTS } from '@/hooks/useAppKeys';
 import { themes, type Theme, type ThemeName } from '@/lib/themes';
 import { fonts, fontNames, type FontName } from '@/lib/fonts';
 import type { TTSProvider } from '@/features/tts/useTTS';
@@ -70,6 +71,7 @@ export function createCommands(actions: CommandActions, installed: readonly Pick
     {
       id: 'new-session',
       label: 'New agent',
+      shortcut: APP_KEY_HINTS.newAgent,
       action: actions.onNewSession,
       category: 'actions',
       keywords: ['new', 'create session', 'agent', 'subagent', 'spawn', 'create', 'launch'],
@@ -172,6 +174,7 @@ export function createCommands(actions: CommandActions, installed: readonly Pick
       {
         id: 'open-chat',
         label: 'Go to Chat',
+        shortcut: APP_KEY_HINTS.goChat,
         action: () => actions.onSetViewMode!('chat'),
         category: 'navigation' as const,
         keywords: ['open chat view', 'conversation'],
@@ -189,6 +192,7 @@ export function createCommands(actions: CommandActions, installed: readonly Pick
       {
         id: 'open-kanban',
         label: 'Go to Tasks',
+        shortcut: APP_KEY_HINTS.goTasks,
         action: () => actions.onSetViewMode!('kanban'),
         category: 'kanban' as const,
         keywords: ['open tasks view', 'kanban', 'board'],
@@ -196,6 +200,7 @@ export function createCommands(actions: CommandActions, installed: readonly Pick
       ...(actions.onCreateTask ? [{
         id: 'create-kanban-task',
         label: 'New task',
+        shortcut: APP_KEY_HINTS.newTask,
         action: actions.onCreateTask,
         category: 'kanban' as const,
         keywords: ['kanban', 'create task', 'new', 'add'],

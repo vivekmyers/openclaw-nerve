@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ListFilter, Plus, Search, X } from 'lucide-react';
+import { ListFilter, Network, Plus, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuLabel, MenuRule, MenuTrigger } from '@/components/ui/Menu';
@@ -85,6 +85,8 @@ export const KanbanHeader = memo(function KanbanHeader({
           icon={Search}
           className="board-search"
           aria-label="Search tasks"
+          aria-keyshortcuts="/"
+          title="Search tasks (/)"
           placeholder="Search tasks"
           value={searchValue}
           onChange={(event) => search(event.target.value)}
@@ -121,7 +123,7 @@ export const KanbanHeader = memo(function KanbanHeader({
             )}
           </MenuContent>
         </Menu>
-        {onGraphChange && <ToolButton pressed={Boolean(graph)} label="Show linked tasks as a graph" word="Graph" onClick={() => onGraphChange(!graph)} />}
+        {onGraphChange && <ToolButton icon={Network} pressed={Boolean(graph)} label="Show linked tasks as a graph" word="Graph" title="Show linked tasks as a graph (V)" aria-keyshortcuts="V" onClick={() => onGraphChange(!graph)} />}
         {onAutoLinkChange && <ToolButton pressed={Boolean(autoLink)} label="Add inferred prerequisites to backlog tasks" word="Auto-link" onClick={() => onAutoLinkChange(!autoLink)} />}
         <Proposals
           proposals={proposals}
@@ -134,7 +136,7 @@ export const KanbanHeader = memo(function KanbanHeader({
           highlightId={highlightProposalId}
         />
         {/* One blue button at a time: the page of a task and the card of a new one have their own */}
-        <Button variant={covered || creating ? 'outline' : 'main'} onClick={onCreateTask}><Plus aria-hidden="true" />New task</Button>
+        <Button variant={covered || creating ? 'outline' : 'main'} title="New task (C or ⇧⌘K)" aria-keyshortcuts="C Shift+Meta+K" onClick={onCreateTask}><Plus aria-hidden="true" />New task</Button>
       </div>
     </header>
   );

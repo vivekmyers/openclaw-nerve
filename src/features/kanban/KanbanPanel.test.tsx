@@ -5,6 +5,7 @@ import type { QuestionPrompt } from '@/features/questions/questionModel';
 import type { KanbanTask } from './types';
 import { resetTaskDrafts } from './lib/taskDrafts';
 import { taskRequests } from './lib/taskRequests';
+import { TOGGLE_GRAPH_EVENT } from '@/hooks/useAppKeys';
 import { TestServer } from './testServer';
 import { makeTask, running } from './testTasks';
 
@@ -67,6 +68,19 @@ describe('the board', () => {
     expect(screen.getAllByRole('region').map((one) => one.getAttribute('aria-label'))).toEqual(['Backlog', 'To do', 'In progress', 'Review', 'Done']);
     expect(cards('To do')).toEqual(['Task a', 'Task b']);
     expect(within(lane('To do')).getByText('2 tasks')).toBeInTheDocument();
+  });
+
+  it('shows its graph on the key for it (v, or g then g), and its lanes again on the next, with the hints on its buttons', async () => {
+    await open([task('a')]);
+    const graph = screen.getByRole('button', { name: 'Show linked tasks as a graph' });
+    expect(graph).toHaveAttribute('aria-pressed', 'false');
+    expect(graph).toHaveAttribute('aria-keyshortcuts', 'V');
+    expect(screen.getByRole('button', { name: 'New task' })).toHaveAttribute('aria-keyshortcuts', 'C Shift+Meta+K');
+    expect(screen.getByRole('searchbox', { name: 'Search tasks' })).toHaveAttribute('aria-keyshortcuts', '/');
+    act(() => { window.dispatchEvent(new Event(TOGGLE_GRAPH_EVENT)); });
+    expect(graph).toHaveAttribute('aria-pressed', 'true');
+    act(() => { window.dispatchEvent(new Event(TOGGLE_GRAPH_EVENT)); });
+    expect(graph).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('shows an own column’s title exactly as typed, and names one without a title from its key', async () => {
@@ -263,6 +277,50 @@ describe('the page of a task', () => {
     } finally {
       upload.mockRestore();
     }
+  });
+
+  it('sends back with ⌘↵ from the note, a plain ↵ staying a new line, also right after a pasted image', async () => {
+    const { user } = await open([inReview()]);
+    await openTask(user, 'Task r');
+    const box = within(page()).getByRole('textbox', { name: 'Tell Ada what to change' });
+    expect(within(page()).getByRole('button', { name: 'Send back' })).toHaveAttribute('aria-keyshortcuts', 'Meta+Enter');
+    await user.type(box, 'Fix this.{Enter}And this.');
+    expect(box).toHaveValue('Fix this.\nAnd this.');
+    expect(server.sent).toEqual([]);
+    const file = new File(['png'], 'screen.png', { type: 'image/png' });
+    let attached!: () => void;
+    const upload = vi.spyOn(taskRequests, 'addAttachment').mockImplementationOnce(() => new Promise((resolve) => {
+      attached = () => {
+        server.tasks[0] = inReview({ version: 2 });
+        resolve(server.tasks[0]);
+      };
+    }));
+    try {
+      fireEvent.paste(box, { clipboardData: { files: [file] } });
+      // Pressed while the image goes up: it sends once the image is there, with the new version
+      fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+      expect(server.sent).toEqual([]);
+      expect(upload).toHaveBeenCalledTimes(1);
+      await act(async () => attached());
+      await toast('Sent back. Ada is on it again.');
+      expect(server.sent).toMatchObject([{ what: 'POST r/reject', body: { note: 'Fix this.\nAnd this.', version: 2 } }]);
+    } finally {
+      upload.mockRestore();
+    }
+  });
+
+  it('sends back with Ctrl+↵ too, and asks for words when the note is empty', async () => {
+    const { user } = await open([inReview()]);
+    await openTask(user, 'Task r');
+    const box = within(page()).getByRole('textbox', { name: 'Tell Ada what to change' });
+    await user.click(box);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(within(page()).getByText('Say what to change first.')).toBeInTheDocument();
+    expect(server.sent).toEqual([]);
+    await user.type(box, 'Shorter.');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await toast('Sent back. Ada is on it again.');
+    expect(server.sent).toMatchObject([{ what: 'POST r/reject', body: { note: 'Shorter.' } }]);
   });
 
   it('asks for words before it sends back, then sends them and starts the agent again', async () => {

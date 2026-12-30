@@ -9,6 +9,7 @@ import { PanelLead, PANEL_WORDS, usePanelLoad } from '@/features/workspace/panel
 import '@/features/workspace/panel/panel.css';
 import { useBackHandler } from '@/hooks/useBackHandler';
 import { useToast } from '@/hooks/useToast';
+import { TOGGLE_GRAPH_EVENT } from '@/hooks/useAppKeys';
 import type { KanbanCardProps } from './KanbanCard';
 import { KanbanBoard } from './KanbanBoard';
 import { KanbanHeader } from './KanbanHeader';
@@ -170,6 +171,12 @@ function NerveBoard({
   const taskTitles = useMemo(() => Object.fromEntries(rows.map((task) => [task.id, task.title])), [rows]);
   const load = usePanelLoad({ words: PANEL_WORDS.tasks, known: ready, error: ready ? null : error, retry: () => void fetchTasks() });
   const [graph, setGraph] = useState(false);
+  // `v`, or g then g
+  useEffect(() => {
+    const toggle = () => setGraph((shown) => !shown);
+    window.addEventListener(TOGGLE_GRAPH_EVENT, toggle);
+    return () => window.removeEventListener(TOGGLE_GRAPH_EVENT, toggle);
+  }, []);
   const dagCards = useMemo(() => (graph ? localDagCards(rows) : []), [graph, rows]);
   const autoLink = useLocalAutoLink(rows, board.updateTask);
   const nothingMatches = ready && !loading && rows.length === 0 && filtered && !creating;

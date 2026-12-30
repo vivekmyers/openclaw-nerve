@@ -2,6 +2,7 @@
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Keycap } from '@/components/ui/Keycap';
+import { APP_SHORTCUTS } from '@/hooks/useAppKeys';
 
 /** `then` marks a sequence (g then n); other key pairs are alternatives. */
 const SHORTCUTS: Array<{ keys: string[]; label: string; then?: boolean }> = [
@@ -58,11 +59,12 @@ function Keys({ rows }: { rows: typeof SHORTCUTS }) {
   );
 }
 
-export function ShortcutsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** `place` is where it was opened: the Desk lists its own keys first, Chat and Tasks the app's. */
+export function ShortcutsPanel({ open, onClose, place = 'desk' }: { open: boolean; onClose: () => void; place?: 'desk' | 'app' }) {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent
-        data-testid="attention-shortcuts"
+        data-testid={place === 'desk' ? 'attention-shortcuts' : 'app-shortcuts'}
         className="desk-keys-window"
         onKeyDown={(event) => {
           if (event.key !== '?') return;
@@ -74,8 +76,8 @@ export function ShortcutsPanel({ open, onClose }: { open: boolean; onClose: () =
           <DialogTitle>Keys</DialogTitle>
           <DialogDescription>They rest while you type.</DialogDescription>
         </DialogHeader>
-        <h3 className="type-card">On the Desk</h3>
-        <Keys rows={SHORTCUTS} />
+        <h3 className="type-card">{place === 'desk' ? 'On the Desk' : 'In Chat and Tasks'}</h3>
+        <Keys rows={place === 'desk' ? SHORTCUTS : APP_SHORTCUTS} />
         <h3 className="type-card">In a chat</h3>
         <Keys rows={CHAT_SHORTCUTS} />
       </DialogContent>
