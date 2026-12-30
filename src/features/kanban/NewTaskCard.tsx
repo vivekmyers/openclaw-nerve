@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { X } from 'lucide-react';
-import { AgentKeyButton, KeyWordButton } from '@/components/ui/AgentKey';
+import { AgentKey, KeyWordButton } from '@/components/ui/AgentKey';
 import { Button } from '@/components/ui/button';
 import { ChipButton } from '@/components/ui/Chip';
 import { ToolButton } from '@/components/ui/ToolButton';
@@ -161,7 +161,12 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
           <span className="type-small text-muted-foreground self-center">{showAllAgents ? 'All agents' : draft.title.trim() ? 'Suggested' : 'Assign to'}</span>
           {shownAgents.map((agent) => {
             const value = assigneeValue(agent.id);
-            return <AgentKeyButton key={agent.id} name={agent.name} letters={agent.letters} agentId={agent.id} picked={draft.who === value} onClick={() => change({ who: draft.who === value ? '' : value })} />;
+            return (
+              <ChipButton key={agent.id} picked={draft.who === value} onClick={() => change({ who: draft.who === value ? '' : value })}>
+                <AgentKey name={agent.name} letters={agent.letters} agentId={agent.id} size={22} decorative />
+                {agent.name}
+              </ChipButton>
+            );
           })}
           {holders.length > suggestions.length && <KeyWordButton picked={showAllAgents} aria-expanded={showAllAgents} onClick={() => setShowAllAgents(!showAllAgents)}>{showAllAgents ? 'Fewer agents' : 'All agents'}</KeyWordButton>}
           <KeyWordButton picked={draft.who === 'operator'} onClick={() => change({ who: draft.who === 'operator' ? '' : 'operator' })}>You</KeyWordButton>
