@@ -21,6 +21,9 @@ export interface WorkboardCard {
   notes?: string;
   createdAt: number;
   updatedAt: number;
+  /** Only metadata.links is kept, for the dependency graph. */
+  metadata?: { links?: unknown[] };
+  parents?: string[];
 }
 
 export const LIST_BOARDS = 'workboard.boards.list';
@@ -70,6 +73,8 @@ function cardOf(row: Row, boardId: string): WorkboardCard | null {
     labels: Array.isArray(labels) ? labels.filter((label): label is string => typeof label === 'string') : [],
     ...(typeof notes === 'string' && { notes }),
     ...(typeof agentId === 'string' && { agentId }),
+    ...(Array.isArray(metadata?.links) && { metadata: { links: metadata.links as unknown[] } }),
+    ...(Array.isArray(row.parents) && { parents: (row.parents as unknown[]).filter((p): p is string => typeof p === 'string') }),
   };
 }
 

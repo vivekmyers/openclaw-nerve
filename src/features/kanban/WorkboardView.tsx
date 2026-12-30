@@ -9,6 +9,8 @@ import { useBackHandler } from '@/hooks/useBackHandler';
 import { useMinute } from '@/hooks/useMinute';
 import { formatClock, formatDate } from '@/lib/timeWords';
 import { LaneNames } from './LaneNames';
+import { WorkboardDag } from './WorkboardDag';
+import './workboard-dag.css';
 import { useWorkboard, type Workboard } from './hooks/useWorkboard';
 import { People } from './lib/people';
 import { NERVE_BOARD, type WorkboardCard, type WorkboardStatus } from './lib/workboard';
@@ -95,6 +97,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
   const agents = useAgents();
   const list = useMemo(() => ({ names: new Map(boards.map(({ id, name }) => [id, name])), people: new People(agents) }), [boards, agents]);
   const [search, setSearch] = useState('');
+  const [view, setView] = useState<'list' | 'graph'>('list');
   const query = search.trim().toLowerCase();
   const lanes = useMemo(() => {
     const groups = new Map<WorkboardStatus, WorkboardCard[]>();
@@ -144,6 +147,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           <PanelSearch label="Search tasks" value={search} onChange={setSearch} />
           <ToolButton pressed={showDone} label="Show completed" onClick={() => setShowDone(!showDone)}
             word={<>Done <span className="min-w-[5ch] tabular-nums">{done}</span></>} />
+          <ToolButton pressed={view === 'graph'} label="Show linked cards as a graph" word="Graph" onClick={() => setView(view === 'graph' ? 'list' : 'graph')} />
           <ToolButton icon={RefreshCw} label="Refresh Workboard" disabled={refreshing || loading} onClick={refresh} />
         </header>
         <p className="workboard-summary type-small">
@@ -160,8 +164,9 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
             {query ? 'No matching tasks.' : !showDone && doneCount ? 'All tasks are done.' : 'No tasks on this board.'}
           </p>
         )}
-        {!stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
-        {lanes.length > 0 && (
+        {view === 'graph' && <div className="board-scroll"><WorkboardDag cards={lanes.flatMap((lane) => lane.items)} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} /></div>}
+        {view === 'list' && !stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
+        {view === 'list' && lanes.length > 0 && (
           <div className="board-scroll" key={pageKey} ref={scroller}>
             <div className="board-lanes" style={{ '--lanes': lanes.length } as CSSProperties}>
               {lanes.map(({ status, items }) => <WorkboardLane key={status} status={status} cards={items} list={list} onOpen={open} />)}
