@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Trash2 } from 'lucide-react';
+import { MessageSquare, Trash2 } from 'lucide-react';
 import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
 import { Button } from '@/components/ui/button';
 import { ToolButton } from '@/components/ui/ToolButton';
@@ -209,7 +209,7 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
           title={waits ? <TaskTitle task={task} onSave={(title, base) => edit(task, () => ({ title }), (latest) => latest.title !== base)} /> : undefined}
           action={command && !asksOk && questions.length === 0 && chat && onOpenChat
             // It waits for an OK that can only be given in its chat
-            ? <Button variant="main" onClick={() => onOpenChat(chat)}>Open the chat</Button>
+            ? <Button variant="main" onClick={() => onOpenChat(chat)}><MessageSquare aria-hidden="true" />Open the chat</Button>
             : (
               <Leaving key={`${state} ${task.pending ?? ''}`} onLeave={stay}>
                 <TitleAction task={task} state={state} agentName={agentName} canStart={effect !== 'cannot-start'} moves={moves} />
@@ -393,7 +393,7 @@ function TaskBar({ task, onClose, onDelete, onOpenChat }: {
       <PanelBack onClick={onClose}>All tasks</PanelBack>
       <PanelBarEnd>
         {canDelete && <ToolButton {...changes} ref={trash} icon={Trash2} label="Delete this task" onClick={() => setAsking(true)} />}
-        {chat && onOpenChat && <ToolButton label="Open the chat" word onClick={() => onOpenChat(chat)} />}
+        {chat && onOpenChat && <ToolButton icon={MessageSquare} label="Open the chat" word onClick={() => onOpenChat(chat)} />}
       </PanelBarEnd>
     </PanelBar>
   );
