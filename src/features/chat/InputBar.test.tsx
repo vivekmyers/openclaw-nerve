@@ -716,6 +716,20 @@ describe('InputBar', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it('takes Reply and Quote on a task in review, as quoted words in what is sent back', () => {
+    const onSend = vi.fn();
+    const ref = createRef<InputBarHandle>();
+    render(<InputBar ref={ref} onSend={onSend} state="review" />);
+    const input = screen.getByLabelText('Message input');
+    expect(ref.current?.compose).toBeDefined();
+    act(() => ref.current?.compose?.({ kind: 'reply', reply: { sender: 'Forge', excerpt: 'Swap and test' } }, voiceMock.room));
+    expect(input).toHaveValue('> Replying to Forge: Swap and test\n\n');
+    expect(screen.queryByText('Replying to Forge')).toBeNull();
+    act(() => ref.current?.compose?.({ kind: 'quote', text: 'Next plugins' }, voiceMock.room));
+    expect(input).toHaveValue('> Replying to Forge: Swap and test\n\n> Next plugins\n\n');
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it('keeps a reply in the original room, recovering context separately from edits after a refusal', async () => {
     const ref = createRef<InputBarHandle>();
     const { promise, resolve: finish } = Promise.withResolvers<SendResult>();

@@ -345,7 +345,8 @@ export function InputBar({
   }, [stagedAttachments, question, draft]);
 
   // Transcript actions belong to the ordinary message only, never a question, command or recording.
-  const canCompose = !question && state !== 'asks' && state !== 'review' && !leftOver && !draftText.trimStart().startsWith('/')
+  // A task in review still takes Reply and Quote: the words go into what is sent back.
+  const canCompose = !question && state !== 'asks' && !leftOver && !draftText.trimStart().startsWith('/')
     && !isRecording && !voice.isStarting && !isPreparingInline && !(unknown && !unknown.checked);
   useImperativeHandle(ref, () => ({
     focus: focusInput,
@@ -353,7 +354,11 @@ export function InputBar({
     compose: canCompose ? (action: MessageAction, room?: string) => {
       const input = inputRef.current;
       if (!input || input.readOnly || draft.disposed || (room !== undefined && room !== currentSession)) return;
-      if (action.kind === 'reply') {
+      if (action.kind === 'reply' && state === 'review') {
+        // Sending back carries only text, so the reply goes in as the same quoted line a send would add.
+        if (isNavigating()) resetHistory();
+        injectComposerText(appendQuote(input.value, `Replying to ${action.reply.sender}: ${action.reply.excerpt}`), 'replace');
+      } else if (action.kind === 'reply') {
         draft.update({ reply: action.reply });
         focusInput();
       } else {
@@ -368,7 +373,7 @@ export function InputBar({
       }
       await stageWorkspaceFileReference(path, agentId);
     },
-  }), [focusInput, injectComposerText, stageWorkspaceFileReference, canCompose, currentSession, draft, isNavigating, resetHistory]);
+  }), [focusInput, injectComposerText, stageWorkspaceFileReference, canCompose, currentSession, draft, isNavigating, resetHistory, state]);
 
   // ─── Better ───────────────────────────────────────────────────────────────
   // The button exists only when this Gateway listed the optional plugin's method at connect. The run
