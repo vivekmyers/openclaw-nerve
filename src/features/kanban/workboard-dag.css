@@ -1,5 +1,21 @@
 /* Workboard dependency graph (ported from vivekmyers/openclaw-nerve#15). */
 @layer components {
+  /* The graph sits in the board's flex-row scroller: stack the caption above it and let the graph
+     take the rest of the board, instead of a caption column beside a fixed 40rem box. */
+  .board-scroll:has(> .workboard-dag) {
+    flex-direction: column;
+    gap: calc(6 * var(--u));
+    padding: calc(4 * var(--u)) calc(16 * var(--u)) calc(12 * var(--u));
+    overflow: hidden;
+  }
+  .board-scroll > .workboard-note {
+    flex: none;
+  }
+  .board-scroll > .workboard-dag {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
   .workboard-dag {
     overflow: auto;
     max-height: min(70dvh, 40rem);
