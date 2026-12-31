@@ -61,6 +61,8 @@ const CHARS_PER_TOKEN = 4;
 
 // Use the full session list for the sidebar so older root chats stay visible.
 const FULL_SESSIONS_LIMIT = 1000;
+const SCHEDULED_ROSTER_WINDOW_MS = 60_000;
+const SCHEDULED_ROSTER_READS_PER_WINDOW = 2;
 // Enough recent rows to confirm a common opening room before the full list.
 const RECENT_SESSIONS_LIMIT = 16;
 // Keep discovery moving if the preview is missing. Once a room is confirmed,
@@ -362,6 +364,8 @@ class ChildReads {
 function newRosterConnection(subscribePending = false) {
   return {
     subscribePending,
+    scheduledBootstrap: true,
+    scheduledReads: [] as number[],
     children: undefined as ChildReads | undefined,
     seq: null as number | null,
     dirty: false,
@@ -1394,6 +1398,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   refreshSessionsRef.current = async (trigger) => {
     if (refreshingRef.current.size > 0 || isPollDeferred?.()) return;
     if ((typeof document !== 'undefined' && document.visibilityState === 'hidden') || !readOnlineStatus()) return;
+    const connection = roster.current;
+    if (connection.scheduledBootstrap) {
+      connection.scheduledBootstrap = false;
+    } else {
+      const now = Date.now();
+      connection.scheduledReads = connection.scheduledReads.filter(at => now - at < SCHEDULED_ROSTER_WINDOW_MS);
+      if (connection.scheduledReads.length >= SCHEDULED_ROSTER_READS_PER_WINDOW) {
+        clearTimeout(connection.timer);
+        connection.timer = setTimeout(() => {
+          connection.timer = undefined;
+          if (connection === roster.current) void refreshSessionsRef.current('poll');
+        }, connection.scheduledReads[0] + SCHEDULED_ROSTER_WINDOW_MS - now);
+        return;
+      }
+      connection.scheduledReads.push(now);
+    }
     // Only an accepted refresh clears the pending event. The first poll
     // after gateway backoff must still look for children independently.
     await refreshSessions(eventRefreshDue.current || retryDiscovery.current ? undefined : trigger);

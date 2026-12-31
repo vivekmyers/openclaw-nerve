@@ -275,6 +275,24 @@ describe('SessionContext', () => {
       expect(calls('sessions.subscribe')).toHaveLength(1);
     });
 
+    it('caps repeated automatic full roster scans and repairs the pending invalidation after the budget resets', async () => {
+      render(view());
+      await tick();
+      for (let i = 0; i < 12; ++i) {
+        act(() => subscribedHandler!(change));
+        await tick(2_000);
+      }
+      await tick(35_000);
+      expect(calls('sessions.list')).toHaveLength(2);
+      rpcMock.mockImplementation(async (method, params) => {
+        if (method === 'sessions.list') return params.spawnedBy ? { sessions: [] } : page({ ...row, sessionId: 'fresh' });
+        return {};
+      });
+      await tick(1_100);
+      expect(calls('sessions.list')).toHaveLength(3);
+      expect(facts().sessionId).toBe('fresh');
+    });
+
     it('uses one fewer bootstrap request than the same list-only roster and waits for a visible tab', async () => {
       const legacy = new Set(['sessions.list']);
       mockUseGateway.mockReturnValue({ connectionState: 'connected', rpc: rpcMock, subscribe: subscribeMock, methods: legacy });
