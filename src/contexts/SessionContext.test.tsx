@@ -2534,6 +2534,32 @@ describe('SessionContext', () => {
       expect(discovery).toHaveBeenCalledWith(root);
     });
 
+    it('rotates background child reads on a truncated roster without limiting manual discovery', async () => {
+      vi.useFakeTimers();
+      const secondRoot = 'agent:ben:main';
+      const secondChild = { key: 'agent:ben:subagent:late', spawnedBy: secondRoot };
+      const discovery = vi.fn();
+      rpcMock.mockImplementation(async (method: string, params?: { spawnedBy?: string }) => {
+        if (method !== 'sessions.list') return {};
+        if (!params?.spawnedBy) return { sessions: [{ key: root }, { key: secondRoot }], hasMore: true };
+        discovery(params.spawnedBy);
+        return { sessions: [params.spawnedBy === root ? late : secondChild] };
+      });
+      render(<SessionProvider><SessionLabels /><SessionRefreshProbe /></SessionProvider>);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(discovery.mock.calls.flat().sort()).toEqual([root, secondRoot].sort());
+      discovery.mockClear();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(discovery).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(late.key)).toBeInTheDocument();
+      expect(screen.getByText(secondChild.key)).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(discovery.mock.calls.flat().sort()).toEqual([root, secondRoot].sort());
+      discovery.mockClear();
+      await act(async () => screen.getByTestId('refresh-sessions').click());
+      expect(discovery.mock.calls.flat().sort()).toEqual([root, secondRoot].sort());
+    });
+
     it('checks for a saved chat missing from an otherwise complete list before selecting a fallback', async () => {
       sessionStorage.setItem('nerve:openSession', late.key);
       const discovery = serve(complete);

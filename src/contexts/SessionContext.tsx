@@ -366,6 +366,7 @@ function newRosterConnection(subscribePending = false) {
     subscribePending,
     scheduledBootstrap: true,
     scheduledReads: [] as number[],
+    nextBackgroundChild: 0,
     children: undefined as ChildReads | undefined,
     seq: null as number | null,
     dirty: false,
@@ -1042,6 +1043,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     openListedRoom?: (rows: Session[]) => Promise<boolean> | undefined,
     trigger?: 'poll',
     bootstrap = false,
+    background = false,
   ): Promise<{ rows: Session[]; discoveryFailed: boolean } | null> => {
     if (connectionState !== 'connected') return null;
     const connection = roster.current;
@@ -1091,8 +1093,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
       // Keep active child sessions visible even when the full sessions.list
       // result lags behind the recent spawn/discovery flow.
+      const truncated = res.hasMore === true || res.nextOffset != null || res.sessions.length >= FULL_SESSIONS_LIMIT;
+      const roots = Array.from(spawnedByRoots);
+      const limited = background && !sessionsStaleRef.current && lastGoodSessionsAt.current !== null && truncated;
+      const rootsToRead = limited ? [roots[connection.nextBackgroundChild++ % roots.length]] : roots;
       const spawnedSessionLists = await Promise.all(
-        Array.from(spawnedByRoots, rootSessionKey => readChild(rootSessionKey, async () => {
+        rootsToRead.map(rootSessionKey => readChild(rootSessionKey, async () => {
           if (connection !== roster.current) return null;
           try {
             const spawnedRes = await rpc('sessions.list', { spawnedBy: rootSessionKey, limit: SESSIONS_SPAWNED_LIMIT }) as SessionsListResponse;
@@ -1106,7 +1112,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (connection !== roster.current) return null;
 
       return {
-        rows: mergeSessionLists(baseSessions, spawnedSessionLists),
+        rows: mergeSessionLists(baseSessions, [
+          ...spawnedSessionLists,
+          // A page cut off at the roster limit is not proof that a previously seen child disappeared.
+          ...(limited ? [sessionsRef.current.filter(row => typeof row.spawnedBy === 'string'
+            && spawnedByRoots.has(row.spawnedBy)
+            && (row.spawnedBy !== rootsToRead[0] || spawnedSessionLists[0] === null))] : []),
+        ]),
         discoveryFailed: spawnedSessionLists.includes(null),
       };
     } catch (err) {
@@ -1195,7 +1207,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setStreamedTokens(prev => ({ ...prev, [sessionKey]: (prev[sessionKey] ?? 0) + tokens }));
   }, []);
 
-  const refreshSessions = useCallback(async (trigger?: 'poll'): Promise<void> => {
+  const refreshSessions = useCallback(async (trigger?: 'poll', background = false): Promise<void> => {
     if (!mountedRef.current || connectionState !== 'connected') return;
     eventRefreshDue.current = false;
     roster.current.dirty = false;
@@ -1258,7 +1270,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (opening && initial()) setSessions(rows);
         else openRoom(rows, false);
         return opening;
-      }, trigger, bootstrap);
+      }, trigger, bootstrap, background);
       if (!mountedRef.current || refreshId <= refreshLandedRef.current) return;
       if (refreshId === refreshStartedRef.current) retryDiscovery.current = !answer || answer.discoveryFailed;
       if (!answer) {
@@ -1416,7 +1428,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     // Only an accepted refresh clears the pending event. The first poll
     // after gateway backoff must still look for children independently.
-    await refreshSessions(eventRefreshDue.current || retryDiscovery.current ? undefined : trigger);
+    await refreshSessions(eventRefreshDue.current || retryDiscovery.current ? undefined : trigger, true);
   };
 
   // A snapshot already in flight can predate a new child or a turn's final
