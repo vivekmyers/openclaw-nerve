@@ -63,10 +63,10 @@ describe('the agent behind a task', () => {
 
 describe('the words at the foot of a card', () => {
   it('say when it was done', () => {
-    expect(doneWhen({ completedAt: at(23) }, NOW)).toBe('today 09:42');
-    expect(doneWhen({ completedAt: at(22, 17, 5) }, NOW)).toBe('yesterday 17:05');
-    expect(doneWhen({ completedAt: at(20) }, NOW)).toBe('20 November');
-    expect(doneWhen({ completedAt: at(20) }, NOW, true)).toBe('20 Nov');
+    expect(doneWhen({ completedAt: at(23) }, NOW)).toBe('today 9:42 am');
+    expect(doneWhen({ completedAt: at(22, 17, 5) }, NOW)).toBe('yesterday 5:05 pm');
+    expect(doneWhen({ completedAt: at(20) }, NOW)).toBe('November 20');
+    expect(doneWhen({ completedAt: at(20) }, NOW, true)).toBe('Nov 20');
     expect(doneWhen({}, NOW)).toBe('');
   });
 
@@ -77,9 +77,9 @@ describe('the words at the foot of a card', () => {
   });
 
   it('say when it is due, and give a day until it is over', () => {
-    expect(dueWords({ dueAt: at(27) }, NOW)).toEqual({ text: '27 Nov', past: false });
-    expect(dueWords({ dueAt: at(23, 10, 0) }, NOW)).toEqual({ text: '23 Nov', past: true });
-    expect(dueWords({ dueAt: at(23, 0, 0) }, NOW)).toEqual({ text: '23 Nov', past: false });
+    expect(dueWords({ dueAt: at(27) }, NOW)).toEqual({ text: 'Nov 27', past: false });
+    expect(dueWords({ dueAt: at(23, 10, 0) }, NOW)).toEqual({ text: 'Nov 23', past: true });
+    expect(dueWords({ dueAt: at(23, 0, 0) }, NOW)).toEqual({ text: 'Nov 23', past: false });
     expect(dueWords({ dueAt: at(22, 0, 0) }, NOW)?.past).toBe(true);
     expect(dueWords({}, NOW)).toBeNull();
   });
@@ -116,7 +116,7 @@ describe('the sentence under a title', () => {
     expect(sentence(makeTask({ status: 'review' }))).toEqual({ text: 'Ada is waiting for your review.', tone: 'operator' });
     expect(sentence(makeTask({ run: ended('error') }))).toEqual({ text: 'Ada did not finish it.', tone: 'failed' });
     expect(sentence(makeTask({ run: ended('aborted') }))).toEqual({ text: 'Ada was stopped.' });
-    expect(sentence(makeTask({ status: 'done', completedAt: at(20) }))).toEqual({ text: 'Done 20 November, by Ada.' });
+    expect(sentence(makeTask({ status: 'done', completedAt: at(20) }))).toEqual({ text: 'Done November 20, by Ada.' });
     expect(sentence(makeTask({ status: 'done' }), { kind: 'you', name: 'You' })).toEqual({ text: 'Done.' });
     expect(sentence(makeTask())).toEqual({ text: 'Nobody is on it yet.' });
     expect(sentence(makeTask(), { kind: 'you', name: 'You' })).toEqual({ text: 'This one is yours.' });
@@ -126,6 +126,6 @@ describe('the sentence under a title', () => {
   it('and who added it', () => {
     const name = (id: string) => ({ ada: 'Ada' })[id] ?? id;
     expect(addedWords({ createdAt: at(23, 8), createdBy: 'operator' }, NOW, name)).toBe('Today, by you');
-    expect(addedWords({ createdAt: at(20), createdBy: 'agent:ada' }, NOW, name)).toBe('20 November, by Ada');
+    expect(addedWords({ createdAt: at(20), createdBy: 'agent:ada' }, NOW, name)).toBe('November 20, by Ada');
   });
 });
