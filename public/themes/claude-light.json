@@ -1,0 +1,185 @@
+{
+  "name": "Claude Light",
+  "type": "light",
+  "colors": {
+    "foreground": "#3D3929",
+    "focusBorder": "#C96442",
+    "editor.background": "#FAF9F5",
+    "editor.foreground": "#3D3929",
+    "editorLineNumber.foreground": "#83827D",
+    "editorLineNumber.activeForeground": "#3D3929",
+    "editor.selectionBackground": "#DAD9D4",
+    "editorCursor.foreground": "#C96442",
+    "editorIndentGuide.background": "#DAD9D4",
+    "editorWhitespace.foreground": "#83827D",
+    "editorGutter.background": "#FAF9F5",
+    "editorError.foreground": "#B33A2E",
+    "editorWarning.foreground": "#9A6A1F",
+    "editorWidget.background": "#EDE9DE",
+    "editorSuggestWidget.background": "#EDE9DE",
+    "editorSuggestWidget.selectedBackground": "#DAD9D4",
+    "sideBar.background": "#EDE9DE",
+    "sideBar.foreground": "#3D3929",
+    "sideBarSectionHeader.background": "#EDE9DE",
+    "panel.background": "#EDE9DE",
+    "panelTitle.activeForeground": "#3D3929",
+    "editorGroupHeader.tabsBackground": "#EDE9DE",
+    "editorGroupHeader.tabsBorder": "#DAD9D4",
+    "tab.activeBackground": "#FAF9F5",
+    "tab.inactiveBackground": "#EDE9DE",
+    "tab.activeForeground": "#3D3929",
+    "tab.inactiveForeground": "#83827D",
+    "activityBar.background": "#EDE9DE",
+    "activityBar.foreground": "#3D3929",
+    "activityBar.inactiveForeground": "#83827D",
+    "activityBarBadge.background": "#C96442",
+    "activityBarBadge.foreground": "#FFFFFF",
+    "statusBar.background": "#EDE9DE",
+    "statusBar.foreground": "#3D3929",
+    "titleBar.background": "#EDE9DE",
+    "titleBar.foreground": "#3D3929",
+    "button.background": "#C96442",
+    "button.foreground": "#FFFFFF",
+    "button.secondaryBackground": "#DAD9D4",
+    "button.secondaryForeground": "#3D3929",
+    "input.background": "#EDE9DE",
+    "input.foreground": "#3D3929",
+    "input.border": "#DAD9D4",
+    "list.activeSelectionBackground": "#DAD9D4",
+    "list.activeSelectionForeground": "#3D3929",
+    "list.inactiveSelectionBackground": "#DAD9D4",
+    "list.hoverBackground": "#DAD9D4",
+    "scrollbarSlider.background": "#DAD9D480",
+    "scrollbarSlider.hoverBackground": "#83827D80",
+    "badge.background": "#C96442",
+    "badge.foreground": "#FFFFFF",
+    "terminal.background": "#FAF9F5",
+    "terminal.foreground": "#3D3929",
+    "dropdown.background": "#EDE9DE",
+    "menu.background": "#EDE9DE",
+    "menu.foreground": "#3D3929",
+    "notifications.background": "#EDE9DE"
+  },
+  "tokenColors": [
+    {
+      "name": "Comment",
+      "scope": [
+        "comment",
+        "punctuation.definition.comment"
+      ],
+      "settings": {
+        "fontStyle": "italic",
+        "foreground": "#83827D"
+      }
+    },
+    {
+      "name": "Keywords",
+      "scope": [
+        "keyword",
+        "storage.type",
+        "storage.modifier"
+      ],
+      "settings": {
+        "foreground": "#B0502F"
+      }
+    },
+    {
+      "name": "Strings",
+      "scope": [
+        "string",
+        "string.quoted"
+      ],
+      "settings": {
+        "foreground": "#4F7A3C"
+      }
+    },
+    {
+      "name": "Numbers",
+      "scope": [
+        "constant.numeric"
+      ],
+      "settings": {
+        "foreground": "#9A6A1F"
+      }
+    },
+    {
+      "name": "Constants",
+      "scope": [
+        "constant.language",
+        "constant.other"
+      ],
+      "settings": {
+        "foreground": "#9A6A1F"
+      }
+    },
+    {
+      "name": "Functions",
+      "scope": [
+        "entity.name.function",
+        "support.function"
+      ],
+      "settings": {
+        "foreground": "#3E6C9A"
+      }
+    },
+    {
+      "name": "Classes and types",
+      "scope": [
+        "entity.name.type",
+        "entity.name.class",
+        "support.type",
+        "support.class"
+      ],
+      "settings": {
+        "foreground": "#7B5BA6"
+      }
+    },
+    {
+      "name": "Variables",
+      "scope": [
+        "variable",
+        "variable.other"
+      ],
+      "settings": {
+        "foreground": "#3D3929"
+      }
+    },
+    {
+      "name": "Tags",
+      "scope": [
+        "entity.name.tag"
+      ],
+      "settings": {
+        "foreground": "#B33A2E"
+      }
+    },
+    {
+      "name": "Attributes",
+      "scope": [
+        "entity.other.attribute-name"
+      ],
+      "settings": {
+        "foreground": "#3E6C9A"
+      }
+    },
+    {
+      "name": "Punctuation",
+      "scope": [
+        "punctuation",
+        "meta.brace"
+      ],
+      "settings": {
+        "foreground": "#3D3929"
+      }
+    },
+    {
+      "name": "Regular expressions",
+      "scope": [
+        "string.regexp"
+      ],
+      "settings": {
+        "foreground": "#4F7A3C"
+      }
+    }
+  ]
+}
