@@ -13,7 +13,7 @@ import { useTaskQuestions, useWaitsForOk } from './hooks/useTaskQuestions';
 import type { TaskMoves } from './hooks/useTaskMoves';
 import type { TaskPerson } from './lib/people';
 import {
-  doneWhen, dueWords, firstSentence, lightOf, plainWords, reasonOf, taskState, waitsNote, type ShownTask, type TaskState,
+  doneWhen, dueWords, firstSentence, lightOf, plainWords, reasonOf, taskAgentId, taskState, waitsNote, type ShownTask, type TaskState,
 } from './lib/taskState';
 import { getTaskPriority, priorityWord } from './tone';
 import './board.css';
@@ -44,7 +44,7 @@ export interface KanbanCardProps {
   /** Opens the task: a press on the card, Enter on its title, or Answer. */
   onOpen: (task: ShownTask, event: MouseEvent | KeyboardEvent) => void;
   /** What the buttons do. Without it the card only shows, and only Answer is left. */
-  moves?: Pick<TaskMoves, 'approve' | 'start' | 'readAgain'>;
+  moves?: Pick<TaskMoves, 'approve' | 'start' | 'readAgain' | 'canStart'>;
   /** The titles a low card names after "Waits for". */
   waitsFor?: string;
   /** The task whose page stands beside the list. */
@@ -91,6 +91,7 @@ function CardAction({ state, question, task, moves, onOpen }: Pick<FaceProps, 'q
   if (state === 'review') return <Button {...changes} size="row" onClick={() => moves.approve(task)}>Approve</Button>;
   if (state === 'failed') return <Button {...changes} size="row" onClick={() => moves.start(task)}>Try again</Button>;
   if (state === 'missing') return <Button {...changes} size="row" onClick={() => void moves.readAgain(task)}>Read it again</Button>;
+  if (state === 'waiting' && task.status === 'todo' && moves.canStart && taskAgentId(task)) return <Button {...changes} size="row" onClick={() => moves.start(task)}>Start</Button>;
   return null;
 }
 

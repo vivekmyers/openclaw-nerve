@@ -145,6 +145,20 @@ describe('a card on the board', () => {
     expect(moves.start).toHaveBeenCalledWith(task);
   });
 
+  it('starts a To do card that has an agent, and only when the gateway can start agents', async () => {
+    const task = makeTask({ status: 'todo', assignee: 'agent:ada' });
+    const moves = { approve: vi.fn(), start: vi.fn(), readAgain: vi.fn(() => Promise.resolve()), canStart: true };
+    const view = render(<KanbanCard task={task} person={ada} onOpen={vi.fn()} moves={moves} />);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Start' }));
+    expect(moves.start).toHaveBeenCalledWith(task);
+    view.unmount();
+    const off = render(<KanbanCard task={task} person={ada} onOpen={vi.fn()} moves={{ ...moves, canStart: false }} />);
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    off.unmount();
+    render(<KanbanCard task={makeTask({ id: 'none', status: 'todo', assignee: null })} person={ada} onOpen={vi.fn()} moves={moves} />);
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+  });
+
   it('reads a missing result again and never starts a new run', async () => {
     const task = makeTask({ run: { ...running, status: 'error', error: 'Result unavailable', resultUnavailable: true } });
     const { moves } = draw({ task });
