@@ -10,7 +10,8 @@ import { TOGGLE_GRAPH_EVENT } from '@/hooks/useAppKeys';
 import { useMinute } from '@/hooks/useMinute';
 import { formatClock, formatDate } from '@/lib/timeWords';
 import { LaneNames } from './LaneNames';
-import { WorkboardDag } from './WorkboardDag';
+import { useGatewayOptional } from '@/contexts/GatewayContext';
+import { WorkboardDag, type DagActions } from './WorkboardDag';
 import { useTriageDeps } from './hooks/useTriageDeps';
 import './workboard-dag.css';
 import { useWorkboard, type Workboard } from './hooks/useWorkboard';
@@ -108,6 +109,20 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
     return () => window.removeEventListener(TOGGLE_GRAPH_EVENT, toggle);
   }, [stacked]);
   const triage = useTriageDeps(cards, refresh, typeof boardId === "string" ? boardId : null);
+  const gateway = useGatewayOptional();
+  const dagActions = useMemo<DagActions | undefined>(() => {
+    const rpc = gateway?.rpc;
+    if (!rpc) return undefined;
+    const can = (method: string) => !gateway?.methods || gateway.methods.has(method);
+    const latest = (id: string) => cards.find((card) => card.id === id);
+    return {
+      ...(can('workboard.cards.comment') && { comment: async (id: string, body: string) => { await rpc('workboard.cards.comment', { id, body }); refresh(); } }),
+      ...(can('workboard.cards.update') && { reassign: async (id: string, agentId: string | null) => {
+        await rpc('workboard.cards.update', { id, expectedUpdatedAt: latest(id)?.updatedAt, patch: { agentId } });
+        refresh();
+      } }),
+    };
+  }, [gateway, cards, refresh]);
   const query = search.trim().toLowerCase();
   const lanes = useMemo(() => {
     const groups = new Map<WorkboardStatus, WorkboardCard[]>();
@@ -175,7 +190,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
             {query ? 'No matching tasks.' : !showDone && doneCount ? 'All tasks are done.' : 'No tasks on this board.'}
           </p>
         )}
-        {view === 'graph' && <div className="board-scroll"><WorkboardDag cards={lanes.flatMap((lane) => lane.items)} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} suggested={triage.deps} /></div>}
+        {view === 'graph' && <div className="board-scroll"><WorkboardDag cards={lanes.flatMap((lane) => lane.items)} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} suggested={triage.deps} actions={dagActions} /></div>}
         {view === 'list' && !stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
         {view === 'list' && lanes.length > 0 && (
           <div className="board-scroll" key={pageKey} ref={scroller}>
