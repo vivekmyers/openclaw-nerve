@@ -23,6 +23,7 @@ export const TOGGLE_GRAPH_EVENT = 'nerve:toggle-graph';
 export const APP_KEY_HINTS = {
   newTask: '⇧⌘K',
   newAgent: '⇧⌘O',
+  newThread: '⇧⌘L',
   goTasks: 'G T',
   goChat: 'G C',
   graph: 'V',
@@ -33,6 +34,7 @@ export const APP_KEY_HINTS = {
 export const APP_SHORTCUTS: Array<{ keys: string[]; label: string; then?: boolean }> = [
   { keys: ['c', '⇧⌘K'], label: 'New task' },
   { keys: ['n', '⇧⌘O'], label: 'New agent or chat' },
+  { keys: ['t', '⇧⌘L'], label: 'In Chat: a new thread with this agent' },
   { keys: ['/'], label: 'Search: the tasks on Tasks, the messages in Chat' },
   { keys: ['g', 't'], label: 'Go to Tasks', then: true },
   { keys: ['g', 'c'], label: 'Go to Chat', then: true },
@@ -48,6 +50,8 @@ export type AppView = 'attention' | 'chat' | 'kanban';
 export interface AppKeyHandlers {
   newTask: () => void;
   newAgent: () => void;
+  /** A fresh thread in the chat on screen (the reset, with its confirm). */
+  newThread?: () => void;
   search: () => void;
   goTasks: () => void;
   goChat: () => void;
@@ -110,6 +114,8 @@ export function useAppKeys(handlers: AppKeyHandlers, context: AppKeyContext): Sh
     },
     ...(tasks ? [letter('c', handlers.newTask)] : []),
     ...(agents ? [letter('n', handlers.newAgent)] : []),
+    // After `then('t')`, so `g t` still goes to Tasks
+    ...(view === 'chat' && handlers.newThread ? [letter('t', handlers.newThread, () => !pending())] : []),
     letter('/', handlers.search),
     ...(view === 'kanban' ? [letter('v', handlers.toggleGraph)] : []),
     letter('?', handlers.toggleHelp, undefined, true),
@@ -119,10 +125,11 @@ export function useAppKeys(handlers: AppKeyHandlers, context: AppKeyContext): Sh
   ];
 }
 
-function chords(handlers: AppKeyHandlers, { tasks, agents }: AppKeyContext): ShortcutConfig[] {
+function chords(handlers: AppKeyHandlers, { tasks, agents, view }: AppKeyContext): ShortcutConfig[] {
   const open = (event: KeyboardEvent) => !event.repeat && !hasBlockingOverlay();
   return [
     ...(tasks ? [{ key: 'k', meta: true, shift: true, when: open, handler: handlers.newTask }] : []),
     ...(agents ? [{ key: 'o', meta: true, shift: true, when: open, handler: handlers.newAgent }] : []),
+    ...(view === 'chat' && handlers.newThread ? [{ key: 'l', meta: true, shift: true, when: open, handler: handlers.newThread }] : []),
   ];
 }

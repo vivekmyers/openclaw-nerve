@@ -6,7 +6,7 @@ import { G_WINDOW_MS, useAppKeys, type AppKeyContext, type AppKeyHandlers, type 
 
 function setup(view: AppView = 'kanban', context: Partial<AppKeyContext> = {}) {
   const handlers: { [K in keyof AppKeyHandlers]: ReturnType<typeof vi.fn> } = {
-    newTask: vi.fn(), newAgent: vi.fn(), search: vi.fn(), goTasks: vi.fn(), goChat: vi.fn(), toggleGraph: vi.fn(), toggleHelp: vi.fn(),
+    newTask: vi.fn(), newAgent: vi.fn(), search: vi.fn(), goTasks: vi.fn(), goChat: vi.fn(), toggleGraph: vi.fn(), toggleHelp: vi.fn(), newThread: vi.fn(),
   };
   const hook = renderHook(({ view }) => useKeyboardShortcuts(useAppKeys(handlers, { view, tasks: true, agents: true, ...context })), { initialProps: { view } });
   return { handlers, hook };
@@ -53,6 +53,20 @@ describe('useAppKeys', () => {
     press('g');
     press(second);
     expect(calls(handlers)).toEqual({ [action]: 1 });
+  });
+
+  it('t and ⇧⌘L start a new thread in Chat only; g t still goes to Tasks', () => {
+    const chat = setup('chat');
+    press('t');
+    press('L', { metaKey: true, shiftKey: true });
+    expect(calls(chat.handlers)).toEqual({ newThread: 2 });
+    press('g'); press('t');
+    expect(calls(chat.handlers)).toEqual({ newThread: 2, goTasks: 1 });
+    chat.hook.unmount();
+    const board = setup('kanban');
+    press('t');
+    press('L', { metaKey: true, shiftKey: true });
+    expect(calls(board.handlers)).toEqual({});
   });
 
   it('g waits only so long for its second key', () => {

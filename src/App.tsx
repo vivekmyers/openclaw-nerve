@@ -1501,6 +1501,7 @@ export default function App({ onLogout }: AppProps) {
   const appKeys = useAppKeys({
     newTask: openCreateTask,
     newAgent: openSpawnDialog,
+    newThread: resetAbsent || !currentSession ? undefined : handleReset,
     search: () => {
       if (viewMode !== 'kanban') return openSearch();
       document.querySelector<HTMLInputElement>('.task-board:not([data-stacked]) input[type="search"]')?.focus();

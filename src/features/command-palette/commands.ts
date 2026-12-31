@@ -79,6 +79,7 @@ export function createCommands(actions: CommandActions, installed: readonly Pick
     {
       id: 'reset',
       label: 'Reset this chat',
+      shortcut: APP_KEY_HINTS.newThread,
       action: actions.onResetSession,
       category: 'actions',
       keywords: ['clear', 'new', 'fresh', 'reset session'],
