@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PanelBack, PanelBar, PanelScroll, PanelSearch } from './PanelParts';
 import { PanelContext, ShownContext, usePanelPage, type PanelValue } from './panelContext';
-import { PanelPages } from './PanelPages';
+import { PanelPages } from './PanelPagesView';
 import { resetPages } from './panelPages';
 
 const PANEL: PanelValue = {
