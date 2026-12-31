@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { canonicalizeKanbanAssignee, InvalidKanbanAssigneeError } from './kanban-assignee.js';
 import { createMutex } from './mutex.js';
 import type { TaskAttachment } from './kanban-attachments.js';
+import { createTriageOf, TRIAGE_ACTOR } from './kanban-triage.js';
+import type { KanbanTriageConfig, TriageLabelRecord } from './kanban-triage.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -203,6 +205,8 @@ export interface KanbanTask {
   actualMin?: number;
   attachments?: TaskAttachment[];
   feedback: TaskFeedback[];
+  /** Written by the triage sweep only, so it can tell when the operator undid one of its duplicate labels. */
+  triageLabels?: TriageLabelRecord;
 }
 
 export interface KanbanBoardConfig {
@@ -218,6 +222,7 @@ export interface KanbanBoardConfig {
   proposalPolicy: 'confirm' | 'auto';
   defaultModel?: string;
   defaultThinking?: string;
+  triage?: KanbanTriageConfig;
 }
 
 // ── Proposals ────────────────────────────────────────────────────────
@@ -866,6 +871,7 @@ export class KanbanStore {
         | 'resultAt'
         | 'run'
         | 'feedback'
+        | 'triageLabels'
         | 'prerequisiteIds'
       >
     >,
@@ -1757,6 +1763,16 @@ export class KanbanStore {
       estimateMin: typeof payload.estimateMin === 'number' && Number.isFinite(payload.estimateMin) ? payload.estimateMin : undefined,
       feedback: [],
     };
+
+    // Cards created by approved or auto-policy proposals get the same
+    // creation-time triage as direct POSTs, so matching cards are routed
+    // immediately instead of waiting for a later sweep.
+    const triage = createTriageOf(task, data.config);
+    if (triage) {
+      task.assignee = triage.assignee;
+      task.labels = triage.labels;
+      task.feedback = [{ at: now, by: TRIAGE_ACTOR, note: triage.note }];
+    }
 
     data.tasks.push(task);
     return task;
