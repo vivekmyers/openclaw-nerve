@@ -9,7 +9,8 @@ import { useBackHandler } from '@/hooks/useBackHandler';
 import { useMinute } from '@/hooks/useMinute';
 import { formatClock, formatDate } from '@/lib/timeWords';
 import { LaneNames } from './LaneNames';
-import { WorkboardDag } from './WorkboardDag';
+import { useGatewayOptional } from '@/contexts/GatewayContext';
+import { WorkboardDag, type DagActions } from './WorkboardDag';
 import { useWorkboard, type Workboard } from './hooks/useWorkboard';
 import { People } from './lib/people';
 import { NERVE_BOARD, WORKBOARD_LANES, WORKBOARD_STATUSES, type CardChange, type WorkboardCard, type WorkboardStatus } from './lib/workboard';
@@ -124,6 +125,22 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
   // among all tasks: a step can wait for one that is Done and not on show.
   const drawn = graph && !progress && lanes.length > 0;
   const suggested = useMemo(() => (drawn ? guessLinks(all) : null), [drawn, all]);
+  const gateway = useGatewayOptional();
+  const dagActions = useMemo<DagActions>(() => {
+    const rpc = gateway?.rpc;
+    const find = (id: string) => cards.find((card) => card.id === id);
+    const canComment = !!rpc && (!gateway?.methods || gateway.methods.has('workboard.cards.comment'));
+    return {
+      agents: agents.map(({ id, name }) => ({ id, name: name ?? id })),
+      ...(canAssign && { reassign: async (id: string, agentId: string | null) => {
+        const card = find(id);
+        if (!card) throw new Error('The card is gone from this board.');
+        const why = await change(card, { agentId });
+        if (why) throw new Error(why);
+      } }),
+      ...(canComment && { comment: async (id: string, body: string) => { await rpc!('workboard.cards.comment', { id, body }); refresh(); } }),
+    };
+  }, [gateway, cards, agents, canAssign, change, refresh]);
 
   const [selection, setSelection] = useState<Pick<WorkboardCard, 'boardId' | 'id'> | null>(null);
   // One moved to Done stays open, though the list no longer shows it
@@ -193,7 +210,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           </p>
         )}
         {graph && progress && <p className="board-note type-text">The graph shows once all tasks are read.</p>}
-        {suggested && <WorkboardDag cards={shown} all={all} people={list.people} suggested={suggested} onOpen={open} />}
+        {suggested && <WorkboardDag cards={shown} all={all} people={list.people} suggested={suggested} onOpen={open} actions={dagActions} />}
         {!graph && !stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
         {!graph && lanes.length > 0 && (
           <div className="board-scroll" key={pageKey} ref={scroller}>

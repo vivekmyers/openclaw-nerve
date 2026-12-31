@@ -13,7 +13,8 @@ import type { KanbanCardProps } from './KanbanCard';
 import { KanbanBoard } from './KanbanBoard';
 import { KanbanHeader } from './KanbanHeader';
 import { NewTaskCard } from './NewTaskCard';
-import { WorkboardDag } from './WorkboardDag';
+import { WorkboardDag, type DagActions } from './WorkboardDag';
+import { taskRequests } from './lib/taskRequests';
 import { WorkboardView } from './WorkboardView';
 import { localDagCards } from './lib/localDag';
 import { People } from './lib/people';
@@ -172,6 +173,18 @@ function NerveBoard({
   const [graph, setGraph] = useState(false);
   const dagCards = useMemo(() => (graph ? localDagCards(rows) : []), [graph, rows]);
   const graphPeople = useMemo(() => new People(agents), [agents]);
+  const { updateTask } = board;
+  const dagActions = useMemo<DagActions>(() => ({
+    agents: agents.map(({ id, name }) => ({ id, name: name ?? id })),
+    reassign: async (id, agentId) => {
+      const task = await taskRequests.read(id);
+      await updateTask(id, { version: task.version, assignee: agentId ? 'agent:' + agentId : null });
+    },
+    comment: async (id, note) => {
+      const task = await taskRequests.read(id);
+      await updateTask(id, { version: task.version, feedback: [...(task.feedback ?? []), { at: Date.now(), by: 'operator', note }] });
+    },
+  }), [agents, updateTask]);
   const nothingMatches = ready && !loading && rows.length === 0 && filtered && !creating;
 
   return (
@@ -213,7 +226,7 @@ function NerveBoard({
           <PanelLead title="No task matches" note="Nothing fits the search or the priority you set." action={<Button size="row" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>} />
         </div>
       )}
-      {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} all={dagCards} people={graphPeople} suggested={[]} onOpen={(card) => setSelection({ id: card.id, reveal: true })} /></div>}
+      {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} all={dagCards} people={graphPeople} suggested={[]} onOpen={(card) => setSelection({ id: card.id, reveal: true })} actions={dagActions} /></div>}
       {ready && !graph && !nothingMatches && (
         <KanbanBoard
           board={board}

@@ -1,10 +1,51 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { People } from './lib/people';
 import { WORKBOARD_LANES, type WorkboardCard } from './lib/workboard';
 import { cardKey, chain, dagSize, keyedCards, layoutDag, type DagCard, type DagEdge } from './lib/workboardDag';
 
 const pad = 12;
 const u = (pixels: number) => `calc(${pixels} * var(--u))`;
+
+/** What can be done to a card straight from the graph. Each returns once the change is saved. */
+export interface DagActions {
+  comment?: (id: string, body: string) => Promise<void>;
+  reassign?: (id: string, agentId: string | null) => Promise<void>;
+  /** Who a card can be handed to. */
+  agents?: readonly { id: string; name: string }[];
+}
+
+/** Comment on the selected card or hand it to another agent, next to the card itself. */
+function DagPanel({ card, actions, left, top, onOpen, onClose }: { card: WorkboardCard; actions: DagActions; left: number; top: number; onOpen?: () => void; onClose: () => void }) {
+  const agents = actions.agents ?? [];
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  useEffect(() => { setBody(''); setSaid(''); }, [card.id]);
+  const run = async (what: string, work: () => Promise<void>) => {
+    setBusy(true); setSaid('');
+    try { await work(); setSaid(what); } catch (error) { setSaid('Not saved. ' + (error instanceof Error ? error.message : String(error))); } finally { setBusy(false); }
+  };
+  const known = !card.agentId || agents.some((agent) => agent.id === card.agentId);
+  return <div className="workboard-dag-panel" role="dialog" aria-label={'Act on ' + card.title} style={{ left: u(left), top: u(top) }} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+    <div className="workboard-dag-panel-head type-small"><span className="workboard-dag-panel-title">{card.title}</span><button type="button" className="workboard-dag-panel-x" aria-label="Close" onClick={onClose}>×</button></div>
+    {actions.reassign && <label className="workboard-dag-panel-row type-small">Agent
+      <select disabled={busy} value={card.agentId ?? ''} onChange={(event) => { const next = event.target.value || null; void run(next ? 'Assigned to ' + (agents.find((a) => a.id === next)?.name ?? next) : 'Unassigned', () => actions.reassign!(card.id, next)); }}>
+        <option value="">Unassigned</option>
+        {!known && <option value={card.agentId}>{card.agentId}</option>}
+        {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+      </select>
+    </label>}
+    {actions.comment && <form className="workboard-dag-panel-form" onSubmit={(event) => { event.preventDefault(); const text = body.trim(); if (text) void run('Comment added', async () => { await actions.comment!(card.id, text); setBody(''); }); }}>
+      <textarea className="type-small" rows={3} placeholder="Comment" aria-label="Comment" value={body} disabled={busy} onChange={(event) => setBody(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit(); }} />
+      <div className="workboard-dag-panel-row">
+        {onOpen && <button type="button" className="workboard-dag-panel-link type-small" onClick={onOpen}>Open</button>}
+        <button type="submit" className="workboard-dag-panel-send type-small" disabled={busy || !body.trim()}>Comment</button>
+      </div>
+    </form>}
+    {said && <p className="workboard-dag-panel-said type-small" role="status">{said}</p>}
+  </div>;
+}
+
 
 /** Leave the source box and enter the target box on the sides that face each other. */
 function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
@@ -43,6 +84,8 @@ interface WorkboardDagProps {
   suggested: readonly DagEdge[];
   /** Show open cards without links too, packed after the linked groups. */
   loose?: boolean;
+  /** Comment on or reassign the selected card from the graph. */
+  actions?: DagActions;
 }
 
 type DrawnLink = DagEdge & { hint?: boolean };
@@ -59,7 +102,7 @@ function sentences(up: readonly string[], down: readonly string[]) {
 }
 
 /** Linked Workboard cards as a top-down dependency graph, laid out automatically. */
-export function WorkboardDag({ cards, all, people, suggested, onOpen, loose = false }: WorkboardDagProps) {
+export function WorkboardDag({ cards, all, people, suggested, onOpen, loose = false, actions }: WorkboardDagProps) {
   // Cards change all the time on a busy board. They are laid out again only when a card or a link came or went
   const shape = useMemo(() => JSON.stringify([keyedCards(cards, all), suggested]), [cards, all, suggested]);
   const layout = useMemo(() => {
@@ -166,6 +209,13 @@ export function WorkboardDag({ cards, all, people, suggested, onOpen, loose = fa
             <span id={about} hidden>{spoken.get(id)}</span>
           </button>;
         })}
+        {actions && focus && at.get(focus) && byId.get(focus) && (() => {
+          const node = at.get(focus)!;
+          const card = byId.get(focus)!;
+          const left = Math.max(0, Math.min(pad + node.x, width - 260));
+          return <DagPanel card={card} actions={actions} left={left} top={pad + node.y + dagSize.nodeHeight + 6} onClose={() => setFocus(undefined)}
+            onOpen={onOpen && (() => { const button = document.querySelector<HTMLButtonElement>('.workboard-dag-node[aria-pressed="true"]'); if (button) onOpen(card, button); })} />;
+        })()}
       </div>
     </div>
   </>;
