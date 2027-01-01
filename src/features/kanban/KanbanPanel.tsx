@@ -198,6 +198,8 @@ function NerveBoard({
     },
   }), [agents, updateTask]);
   const nothingMatches = ready && !loading && rows.length === 0 && filtered && !creating;
+  // The new-task card belongs to the lane it will land in, and stands above the graph when that is shown.
+  const newTaskCard = creating ? <NewTaskCard agents={agents} agentId={getRootAgentId(currentSession)} onAdd={addTask} onClose={closeNewTask} /> : null;
 
   return (
     <div ref={root} className="task-board" data-open={selectedId ? '' : undefined}>
@@ -240,6 +242,7 @@ function NerveBoard({
           <PanelLead title="No task matches" note="Nothing fits the search or the priority you set." action={<Button size="row" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>} />
         </div>
       )}
+      {ready && graph && creating && <div className="board-newtask">{newTaskCard}</div>}
       {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} all={dagCards} people={graphPeople} suggested={dagSuggested} onOpen={(card) => setSelection({ id: card.id, reveal: true })} actions={dagActions} /></div>}
       {ready && !graph && !nothingMatches && (
         <KanbanBoard
@@ -248,10 +251,7 @@ function NerveBoard({
           selectedId={selectedId}
           reveal={selection?.reveal}
           onCreateTask={openNewTask}
-          newTask={creating ? {
-            status: newIn,
-            card: <NewTaskCard agents={agents} agentId={getRootAgentId(currentSession)} onAdd={addTask} onClose={closeNewTask} />,
-          } : null}
+          newTask={creating ? { status: newIn, card: newTaskCard } : null}
         />
       )}
       {selectedId && (

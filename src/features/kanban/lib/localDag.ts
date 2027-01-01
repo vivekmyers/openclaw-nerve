@@ -10,7 +10,7 @@ export function localDagCards(tasks: readonly KanbanTask[]): WorkboardCard[] {
     boardId: 'nerve',
     title: task.title,
     status: (STATUSES.has(task.status as WorkboardStatus) ? task.status : task.status === 'in-progress' ? 'running' : 'todo') as WorkboardStatus,
-    priority: 'normal',
+    priority: task.priority === 'critical' ? 'urgent' : task.priority,
     agentId: task.assignee?.startsWith('agent:') ? task.assignee.slice('agent:'.length) : undefined,
     labels: task.labels,
     notes: task.descriptionPreview ?? task.description,

@@ -61,9 +61,9 @@
     --dot: var(--color-muted-foreground);
     position: absolute;
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: calc(4 * var(--u));
+    flex-direction: row;
+    align-items: center;
+    gap: calc(8 * var(--u));
     padding: calc(8 * var(--u)) calc(10 * var(--u));
     border: 1px solid var(--color-border);
     border-inline-start: calc(3 * var(--u)) solid var(--dot);
@@ -71,12 +71,27 @@
     background: linear-gradient(var(--color-card), var(--color-card)) var(--color-background);
     text-align: start;
     cursor: pointer;
-    transition: opacity var(--motion-touch) var(--motion-ease), border-color var(--motion-touch) var(--motion-ease);
+    transition: opacity var(--motion-touch) var(--motion-ease), border-color var(--motion-touch) var(--motion-ease), box-shadow var(--motion-touch) var(--motion-ease);
+  }
+  /* The key stands still; the words take the rest and the title clamps to two lines */
+  .workboard-dag-node > .agent-key {
+    flex: none;
+  }
+  .workboard-dag-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: calc(4 * var(--u));
+    min-width: 0;
+    flex: 1 1 auto;
   }
   .workboard-dag-node:hover,
   .workboard-dag-node[aria-pressed='true'] {
     border-color: var(--color-info);
     border-inline-start-color: var(--dot);
+  }
+  .workboard-dag-node:hover {
+    box-shadow: 0 calc(2 * var(--u)) calc(10 * var(--u)) color-mix(in srgb, var(--color-foreground) 12%, transparent);
   }
   .workboard-dag-node[aria-pressed='true'] {
     box-shadow: 0 0 0 1px var(--color-info);
@@ -103,6 +118,22 @@
     overflow: hidden;
     color: var(--color-heading);
     line-height: 1.25;
+  }
+  .workboard-dag-title-preview {
+    position: fixed;
+    inset: auto;
+    position-area: block-end;
+    position-try-fallbacks: flip-block;
+    margin: calc(4 * var(--u));
+    padding: calc(6 * var(--u)) calc(9 * var(--u));
+    max-width: min(28rem, 90vw);
+    border: 1px solid var(--color-border);
+    border-radius: calc(6 * var(--u));
+    background: var(--color-card);
+    color: var(--color-foreground);
+    pointer-events: none;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }
   .workboard-dag-meta {
     display: flex;

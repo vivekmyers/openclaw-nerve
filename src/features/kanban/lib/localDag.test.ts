@@ -9,6 +9,11 @@ const task = (id: string, status: string, prerequisiteIds?: string[]) => ({
 }) as unknown as KanbanTask;
 
 describe('localDagCards', () => {
+  it('keeps card metadata for the node preview', () => {
+    const [card] = localDagCards([{ ...task('a', 'todo'), priority: 'critical', labels: ['ui'] }]);
+    expect(card).toMatchObject({ priority: 'urgent', labels: ['ui'], agentId: 'forge' });
+  });
+
   it('turns prerequisites into upstream edges and maps local statuses', () => {
     const cards = localDagCards([task('a', 'done'), task('b', 'in-progress', ['a']), task('c', 'todo', ['b', 'missing'])]);
     expect(cards.map((card) => card.status)).toEqual(['done', 'running', 'todo']);
