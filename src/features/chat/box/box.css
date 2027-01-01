@@ -731,14 +731,14 @@
   .box-shortcuts button {
     display: grid;
     place-items: center;
-    width: calc(26 * var(--u));
-    height: calc(26 * var(--u));
+    width: calc(32 * var(--u));
+    height: calc(32 * var(--u));
     padding: 0;
     background: transparent;
     border: 0;
     border-radius: var(--r-md);
     color: var(--color-muted-foreground);
-    font: 600 calc(15 * var(--u))/1 var(--font-mono);
+    font: 500 calc(15 * var(--u))/1 var(--font-mono);
     cursor: pointer;
   }
   .box-shortcuts button:is(:hover, :focus-visible) {

@@ -517,8 +517,9 @@ html[data-theme="light"] .summary-shimmer-line > span::after {
 
 .pill,
 .md-chip {
-  border-radius: 0.38em;
-  background: color-mix(in srgb, var(--token-color) 16%, transparent);
+  border-radius: 0.28em;
+  background: color-mix(in srgb, var(--token-color) 10%, transparent);
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--token-color) 55%, transparent);
 }
 .md-chip {
   display: inline-block;
