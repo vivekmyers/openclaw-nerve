@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronLeft, Link, Network, RefreshCw, SquareKanban } from 'lucide-react';
+import { ChevronLeft, Link, Network, Plus, RefreshCw, SquareKanban } from 'lucide-react';
+import { CREATE, WorkboardCardEdits, WorkboardDraft, useWorkboardWrites, type WorkboardWrites } from './WorkboardEdits';
 import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
 import { ToolButton } from '@/components/ui/ToolButton';
 import { WordButton } from '@/components/ui/WordButton';
@@ -123,6 +124,9 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
       } }),
     };
   }, [gateway, cards, refresh]);
+  const writes = useWorkboardWrites(refresh);
+  const [drafting, setDrafting] = useState(false);
+  const canEdit = !!writes && [CREATE, 'workboard.cards.update', 'workboard.cards.move', 'workboard.cards.start'].some((m) => writes.can(m));
   const query = search.trim().toLowerCase();
   const lanes = useMemo(() => {
     const groups = new Map<WorkboardStatus, WorkboardCard[]>();
@@ -173,16 +177,18 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           <ToolButton pressed={showDone} label="Show completed" onClick={() => setShowDone(!showDone)}
             word={<>Done <span className="min-w-[5ch] tabular-nums">{done}</span></>} />
           <ToolButton icon={Network} pressed={view === 'graph'} label="Show linked cards as a graph" word="Graph" title={stacked ? undefined : 'Show linked cards as a graph (V)'} aria-keyshortcuts={stacked ? undefined : 'V'} onClick={() => setView(view === 'graph' ? 'list' : 'graph')} />
+          {writes?.can(CREATE) && boards.length > 0 && <ToolButton icon={Plus} pressed={drafting} label="Draft a new task" word="New" onClick={() => setDrafting(!drafting)} />}
           {triage.canWrite && <ToolButton icon={Link} pressed={triage.enabled} label="Add inferred dependencies to cards in triage" word="Auto-link" onClick={() => triage.setEnabled(!triage.enabled)} />}
           <ToolButton icon={RefreshCw} label="Refresh Workboard" disabled={refreshing || loading} onClick={refresh} />
         </header>
         <p className="workboard-summary type-small">
-          OpenClaw Workboard · Read-only
+          OpenClaw Workboard{canEdit ? '' : ' · Read-only'}
           {!error && <span role="status" className="tabular-nums">
             {progress ? ` · Read ${progress.read} of ${progress.total} · ${unfinishedCount} open so far`
               : loading ? ' · Loading…' : ` · ${unfinishedCount} open`}
           </span>}
         </p>
+        {drafting && writes && <WorkboardDraft boards={boards} boardId={typeof boardId === 'string' ? boardId : null} agents={agents} writes={writes} onClose={() => setDrafting(false)} />}
         {error && <p role="alert" className="board-note type-small">{cards.length > 0 && 'Showing the last available tasks. '}{error}{' '}
           <WordButton disabled={refreshing} onClick={refresh}>Retry</WordButton></p>}
         {lanes.length === 0 && !loading && !progress && !error && (
@@ -200,7 +206,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           </div>
         )}
       </div>
-      {selection && <WorkboardDetails card={selected ?? undefined} list={list} onClose={close} />}
+      {selection && <WorkboardDetails card={selected ?? undefined} list={list} onClose={close} writes={writes} agents={agents} />}
     </div>
   );
 }
@@ -252,7 +258,9 @@ function WorkboardLane({ status, cards, list, onOpen }: {
   );
 }
 
-function WorkboardDetails({ card, list, onClose }: { card?: WorkboardCard; list: CardList; onClose: () => void }) {
+function WorkboardDetails({ card, list, onClose, writes, agents }: {
+  card?: WorkboardCard; list: CardList; onClose: () => void; writes?: WorkboardWrites; agents: ReturnType<typeof useAgents>;
+}) {
   const now = useMinute();
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { back.current?.focus(); }, []);
@@ -270,6 +278,7 @@ function WorkboardDetails({ card, list, onClose }: { card?: WorkboardCard; list:
         {!card ? <p role="status">This task is no longer on this list.</p> : (
           <>
             <h2 className="type-title">{card.title}</h2>
+            {writes && <WorkboardCardEdits key={card.id} card={card} agents={agents} writes={writes} />}
             <dl className="type-text">
               <dt>Status</dt><dd>{LANES[card.status]}</dd>
               <dt>Board</dt><dd>{list.names.get(card.boardId) ?? card.boardId}</dd>
