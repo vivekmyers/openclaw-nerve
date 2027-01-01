@@ -73,12 +73,31 @@ async function answerOf<T>(res: Response): Promise<T> {
   return body as T;
 }
 
-function send<T>(url: string, method: string, body: unknown): Promise<T> {
+function send<T>(url: string, method: string, body?: unknown): Promise<T> {
   return fetch(url, {
     method,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   }).then((res) => answerOf<T>(res));
+}
+
+/** A pasted or picked image as bare base64, which is what the attach request carries. */
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : '');
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('The image could not be read'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Where the page reads one stored image back from. */
+export function attachmentUrl(taskId: string, attachmentId: string): string {
+  return `/api/kanban/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}`;
 }
 
 export const taskRequests = {
@@ -88,6 +107,20 @@ export const taskRequests = {
 
   create(payload: CreateTaskPayload): Promise<KanbanTask> {
     return send('/api/kanban/tasks', 'POST', payload);
+  },
+
+  /** Attach one image to a task. The task's version guards the write, as every other change does. */
+  addAttachment(id: string, version: number, file: File): Promise<KanbanTask> {
+    return fileToBase64(file).then((data) => send<KanbanTask>(pathOf(id, '/attachments'), 'POST', {
+      version,
+      name: file.name || 'screenshot.png',
+      mime: file.type || 'image/png',
+      data,
+    }));
+  },
+
+  removeAttachment(id: string, version: number, attachmentId: string): Promise<KanbanTask> {
+    return send<KanbanTask>(`${pathOf(id, '/attachments')}/${encodeURIComponent(attachmentId)}?version=${version}`, 'DELETE');
   },
 
   update(id: string, payload: UpdateTaskPayload): Promise<KanbanTask> {

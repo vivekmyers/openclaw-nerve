@@ -38,7 +38,7 @@ export interface TaskBoard extends Pick<Kanban, 'loading' | 'error' | 'filters' 
   /** The lane new tasks go to: To do, or the first one where that is hidden. */
   newIn: TaskStatus;
   /** Adds a task on top of that lane. */
-  addTask: (task: Omit<CreateTaskPayload, 'status'>) => Promise<void>;
+  addTask: (task: Omit<CreateTaskPayload, 'status'>, images?: readonly File[]) => Promise<void>;
 }
 
 const NO_CARDS: ShownTask[] = [];
@@ -88,10 +88,20 @@ export function useTaskBoard({ active = true, initialFilters, tell }: {
 
   const { fetchTasks, filtered } = kanban;
   const newIn = boardColumns.includes('todo') ? 'todo' : boardColumns[0];
-  const addTask = useCallback(async (task: Omit<CreateTaskPayload, 'status'>) => {
-    const created = await taskRequests.create({ ...task, status: newIn });
+  const addTask = useCallback(async (task: Omit<CreateTaskPayload, 'status'>, images: readonly File[] = []) => {
+    let created = await taskRequests.create({ ...task, status: newIn });
+    // Pasted screenshots go on once the task exists. The task stays even if one does not attach.
+    let missed = 0;
+    for (const file of images) {
+      try {
+        created = await taskRequests.addAttachment(created.id, created.version, file);
+      } catch {
+        missed += 1;
+      }
+    }
     // The server adds at the end. If the move fails, the task is there all the same.
     await taskRequests.reorder(created.id, { version: created.version, targetStatus: newIn, targetIndex: 0 }).catch(() => undefined);
+    if (missed > 0) tell({ text: `Added, but ${missed === 1 ? 'an image was' : `${missed} images were`} not attached. Open the task to add it again.` });
     await fetchTasks({ silent: true });
     if (filtered) tell({ text: `Added to ${laneTitle(newIn)}. The search or filter may hide it.` });
   }, [newIn, fetchTasks, filtered, laneTitle, tell]);
