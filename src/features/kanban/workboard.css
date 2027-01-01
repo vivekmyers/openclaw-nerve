@@ -128,3 +128,8 @@
     }
   }
 }
+
+.workboard-draft { display: grid; gap: 8px; padding: 12px; margin: 0 12px 12px; }
+.workboard-draft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.workboard-edits { display: grid; gap: 8px; margin: 8px 0 16px; }
+.workboard-edits .workboard-draft { margin: 0; padding: 0; }
