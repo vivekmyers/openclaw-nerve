@@ -75,6 +75,9 @@
   .workboard-details dt {
     color: var(--color-muted-foreground);
   }
+  .workboard-details .select {
+    width: min(100%, calc(240 * var(--u)));
+  }
   .workboard-details .agent-key {
     vertical-align: middle;
   }
@@ -99,11 +102,11 @@
   .workboard[data-stacked] .workboard-source {
     flex: 1 1 calc(120 * var(--u));
   }
-  /* Keep the source and board link together, then search and its two controls. */
+  /* Keep the source and board link together, then search and its controls. */
   @container panel (width < 34.667rem) {
     .workboard-tools {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
     }
     .workboard-tools .open-board {
       grid-column: 2 / -1;
@@ -120,7 +123,7 @@
     }
     .workboard:not([data-stacked]) .workboard-tools {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
     }
     .workboard:not([data-stacked]) .workboard-source {
       grid-column: 2 / -1;

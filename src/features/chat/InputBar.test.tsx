@@ -8,6 +8,7 @@ import type { OutgoingUploadPayload, SendResult } from './types';
 import { setVoiceCallActive } from '@/features/voice-call/voiceCallActive';
 import { composerDraftFor } from './composerDrafts';
 import { compressImage } from './image-compress';
+import { xhrThroughFetch } from '@/test/xhrThroughFetch';
 import { BackNavigationContext } from '@/pwa/backNavigationContext';
 import { createBackNavigator, type BackNavigationWindow } from '@/pwa/backNavigation';
 
@@ -163,6 +164,11 @@ function asked(id: string, more: Partial<FieldQuestion> = {}): FieldQuestion {
   return { id, text: '', secret: false, busy: false, locked: false, ready: false, label: 'Submit answer', write: vi.fn(), next: vi.fn(), take: vi.fn(() => true), ...more };
 }
 
+/** The name is there at once. The file goes along once its tile says that it is ready. */
+const isReady = (...names: string[]) => waitFor(() => {
+  for (const name of names) expect(screen.getByText(name).closest('li')).toHaveAttribute('data-attachment-state', 'ready');
+});
+
 describe('InputBar', () => {
   const originalFetch = global.fetch;
   const originalRequestAnimationFrame = global.requestAnimationFrame;
@@ -195,6 +201,7 @@ describe('InputBar', () => {
   beforeEach(() => {
     resetInputBarComposerSnapshotForTests();
     resetVoiceAndSettingsMocks();
+    xhrThroughFetch();
     uploadReferenceGate = null;
 
     uploadConfigResponse = {
@@ -364,6 +371,27 @@ describe('InputBar', () => {
     await waitFor(() => {
       expect(textarea.style.height).toBe('96px');
     });
+  });
+
+  it('measures the field when its words change, not on every render', () => {
+    const history = {
+      addToHistory: vi.fn(), isNavigating: vi.fn(() => false), reset: vi.fn(() => ''),
+      navigateUp: vi.fn(() => null), navigateDown: vi.fn(() => null),
+    };
+    mockUseInputHistory.mockReturnValue(history);
+    onTestFinished(() => { mockUseInputHistory.mockReset(); });
+    const onSend = vi.fn();
+    const { rerender } = render(<InputBar onSend={onSend} />);
+    const input = screen.getByLabelText('Message input') as HTMLTextAreaElement;
+    const measure = vi.fn(() => 40);
+    Object.defineProperty(input, 'scrollHeight', { configurable: true, get: measure });
+
+    // An agent that works renders the box again and again while nobody types
+    for (let i = 0; i < 5; i += 1) rerender(<InputBar onSend={onSend} />);
+    expect(measure).not.toHaveBeenCalled();
+
+    fireEvent.input(input, { target: { value: 'more words' } });
+    expect(measure).toHaveBeenCalled();
   });
 
   it('opens the command palette from the bar, and says its key while the field is empty', () => {
@@ -561,11 +589,8 @@ describe('InputBar', () => {
     const photo = new File([new Uint8Array(2048)], 'camera-photo.jpg', { type: 'image/jpeg' });
     fireEvent.change(fileInput, { target: { files: [photo] } });
 
-    await waitFor(() => {
-      expect(screen.getByText('camera-photo.jpg')).toBeInTheDocument();
-      expect(screen.getByText('2.0 KB')).toBeInTheDocument();
-      expect(screen.getByText('Upload')).toBeInTheDocument();
-    });
+    await isReady('camera-photo.jpg');
+    expect(screen.getByText('2.0 KB')).toBeInTheDocument();
   });
 
   it('does not send a draft while a photo is staging, then sends it with the photo', async () => {
@@ -584,20 +609,22 @@ describe('InputBar', () => {
     const photo = new File([new Uint8Array(2048)], 'staged-photo.jpg', { type: 'image/jpeg' });
     fireEvent.change(fileInput, { target: { files: [photo] } });
 
-    // The upload is held open: Enter and the disabled Send must both be no-ops.
-    const pendingSend = await screen.findByRole('button', { name: 'Preparing attachments...' });
-    expect(pendingSend).toHaveAttribute('aria-busy', 'true');
+    // The photo shows at once and its upload is held open: Enter and Send must both be no-ops.
+    expect(screen.getByText('staged-photo.jpg')).toBeInTheDocument();
+    const pendingSend = screen.getByRole('button', { name: 'Send message' });
+    expect(pendingSend).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(textarea, { key: 'Enter' });
     fireEvent.click(pendingSend);
     expect(onSend).not.toHaveBeenCalled();
-    expect(screen.queryByText('staged-photo.jpg')).not.toBeInTheDocument();
 
     await act(async () => {
       releaseUpload();
       await Promise.resolve();
     });
 
-    await waitFor(() => expect(screen.getByText('staged-photo.jpg')).toBeInTheDocument());
+    await isReady('staged-photo.jpg');
+    // The early press is not kept for later
+    expect(onSend).not.toHaveBeenCalled();
     const send = screen.getByRole('button', { name: 'Send message' });
     expect(send).toBeEnabled();
 
@@ -622,7 +649,7 @@ describe('InputBar', () => {
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     const pdf = new File([new Uint8Array(4096)], 'report.pdf', { type: 'application/pdf' });
     fireEvent.change(fileInput, { target: { files: [pdf] } });
-    await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+    await isReady('report.pdf');
 
     // Two Enters in the same frame: the second runs before React re-renders.
     act(() => {
@@ -637,7 +664,7 @@ describe('InputBar', () => {
     expect(screen.queryByText('report.pdf')).not.toBeInTheDocument();
     expect(textarea.value).toBe('');
     fireEvent.keyDown(textarea, { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: 'Preparing attachments...' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sending message' }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -761,7 +788,7 @@ describe('InputBar', () => {
     expect(input).toHaveValue('Which one?\n\nmore text');
   });
 
-  it('leaves a staged reply out of private answers, recordings and slash commands', async () => {
+  it('leaves a staged reply out of private answers and slash commands', async () => {
     const onSend = vi.fn();
     const ref = createRef<InputBarHandle>();
     const view = (question?: FieldQuestion) => <InputBar ref={ref} onSend={onSend} question={question} />;
@@ -781,8 +808,6 @@ describe('InputBar', () => {
     expect(ref.current?.compose).toBeUndefined();
     voiceMock.voiceState = 'idle';
     rerender(view());
-    await act(async () => { voiceMock.onTranscription!('dictated'); });
-    expect(onSend).toHaveBeenLastCalledWith('[voice] dictated');
     const input = screen.getByLabelText('Message input');
     fireEvent.input(input, { target: { value: '/status' } });
     await act(async () => { fireEvent.click(screen.getByLabelText('Send message')); });
@@ -792,6 +817,29 @@ describe('InputBar', () => {
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
     expect(onSend).toHaveBeenLastCalledWith('> Replying to Ada: Check this\n\nAll good', undefined, undefined);
     expect(screen.queryByLabelText('Cancel reply')).toBeNull();
+  });
+
+  it('sends a spoken message with the reply it was meant for, and brings both back when it is refused', async () => {
+    const onSend = vi.fn<(text: string) => Promise<SendResult>>().mockResolvedValue({ ok: true });
+    const ref = createRef<InputBarHandle>();
+    render(<InputBar ref={ref} onSend={onSend} />);
+    const input = screen.getByLabelText('Message input');
+    const reply = () => act(() => ref.current?.compose?.({ kind: 'reply', reply: { sender: 'Ada', excerpt: 'Check this' } }));
+
+    reply();
+    fireEvent.input(input, { target: { value: 'a draft beside it' } });
+    await act(async () => { voiceMock.onTranscription!('looks good'); });
+    expect(onSend).toHaveBeenLastCalledWith('[voice] > Replying to Ada: Check this\n\nlooks good');
+    expect(screen.queryByText('Replying to Ada')).toBeNull();
+    expect(input).toHaveValue('a draft beside it');
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    expect(onSend).toHaveBeenLastCalledWith('a draft beside it', undefined, undefined);
+
+    reply();
+    onSend.mockResolvedValueOnce({ ok: false, error: 'Refused' });
+    await act(async () => { voiceMock.onTranscription!('once more'); });
+    expect(input).toHaveValue('once more');
+    expect(screen.getByText('Replying to Ada')).toBeVisible();
   });
 
   it('recovers dictation only in the original room, without answering another room’s question', () => {
@@ -1015,11 +1063,7 @@ describe('InputBar', () => {
       target: { files: [smallImage, pdf] },
     });
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Upload').length).toBeGreaterThan(0);
-      expect(screen.getByText('small.png')).toBeInTheDocument();
-      expect(screen.getByText('notes.pdf')).toBeInTheDocument();
-    });
+    await isReady('small.png', 'notes.pdf');
 
     expect(screen.queryByLabelText('Upload mode for small.png')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Upload mode for notes.pdf')).not.toBeInTheDocument();
@@ -1027,7 +1071,8 @@ describe('InputBar', () => {
   });
 
   it('rejects oversized non-image browser uploads and says to choose a smaller file', async () => {
-    render(<InputBar onSend={vi.fn()} />);
+    const onSend = vi.fn();
+    render(<InputBar onSend={onSend} />);
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     await waitFor(() => {
@@ -1044,7 +1089,11 @@ describe('InputBar', () => {
       expect(screen.getByText(/too large to send as a browser upload/i)).toBeInTheDocument();
       expect(screen.getByText(/choose a smaller file, or attach it with "Add to chat" in the file browser\./i)).toBeInTheDocument();
     });
-    expect(screen.queryByText('too-big.zip')).not.toBeInTheDocument();
+    // It stays until it is taken out, so that no message leaves without it unnoticed
+    expect(screen.getByText('too-big.zip').closest('li')).toHaveAttribute('data-attachment-state', 'error');
+    fireEvent.click(screen.getByLabelText('Send message'));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(vi.mocked(global.fetch).mock.calls.filter(([input]) => String(input).includes('/api/upload-reference/resolve'))).toHaveLength(0);
   });
 
   it('posts each picked photo in its own request so the group is not bound by one request body limit', async () => {
@@ -1104,11 +1153,8 @@ describe('InputBar', () => {
     ];
     fireEvent.change(fileInput, { target: { files: photos } });
 
-    await waitFor(() => {
-      expect(screen.getByText('first.jpg')).toBeInTheDocument();
-      expect(screen.getByText('last.jpg')).toBeInTheDocument();
-    });
-    expect(screen.queryByText('huge.jpg')).not.toBeInTheDocument();
+    await isReady('first.jpg', 'last.jpg');
+    expect(screen.getByText('huge.jpg').closest('li')).toHaveAttribute('data-attachment-state', 'error');
     expect(screen.getByText('"huge.jpg" is too large to upload (about 13 MB per file).')).toBeInTheDocument();
     expect(screen.queryByText(/Failed to import browser uploads/)).not.toBeInTheDocument();
   });
@@ -1126,9 +1172,7 @@ describe('InputBar', () => {
       target: { files: [smallImage] },
     });
 
-    await waitFor(() => {
-      expect(screen.getByText('shot.png')).toBeInTheDocument();
-    });
+    await isReady('shot.png');
 
     fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -1192,10 +1236,7 @@ describe('InputBar', () => {
       target: { files: [image] },
     });
 
-    await waitFor(() => {
-      expect(screen.getByText('oversized-inline.png')).toBeInTheDocument();
-      expect(screen.getByText('Upload')).toBeInTheDocument();
-    });
+    await isReady('oversized-inline.png');
 
     fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -1244,9 +1285,7 @@ describe('InputBar', () => {
       target: { files: [image] },
     });
 
-    await waitFor(() => {
-      expect(screen.getByText('oversized-inline.png')).toBeInTheDocument();
-    });
+    await isReady('oversized-inline.png');
 
     fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -1413,10 +1452,7 @@ describe('InputBar', () => {
 
     fireEvent.change(fileInput, { target: { files: [largeImage] } });
 
-    await waitFor(() => {
-      expect(screen.getByText('too-large-inline.png')).toBeInTheDocument();
-      expect(screen.getByText('Upload')).toBeInTheDocument();
-    });
+    await isReady('too-large-inline.png');
     expect(screen.queryByText(/too large to send as a browser upload/i)).not.toBeInTheDocument();
   });
 
@@ -1435,18 +1471,15 @@ describe('InputBar', () => {
     const image = new File([new Uint8Array(50_000)], 'persist-me.png', { type: 'image/png' });
     fireEvent.change(fileInput, { target: { files: [image] } });
 
-    await waitFor(() => {
-      expect(firstRender.getByText('persist-me.png')).toBeInTheDocument();
-      expect(firstRender.getByDisplayValue('keep this draft alive')).toBeInTheDocument();
-    });
+    await isReady('persist-me.png');
+    expect(firstRender.getByDisplayValue('keep this draft alive')).toBeInTheDocument();
 
     firstRender.unmount();
 
     render(<InputBar onSend={onSend} />);
 
     expect(screen.getByDisplayValue('keep this draft alive')).toBeInTheDocument();
-    expect(screen.getByText('persist-me.png')).toBeInTheDocument();
-    expect(screen.getByText('Upload')).toBeInTheDocument();
+    expect(screen.getByText('persist-me.png').closest('li')).toHaveAttribute('data-attachment-state', 'ready');
   });
 
   describe('voice input keeps the typed draft', () => {
@@ -1495,7 +1528,7 @@ describe('InputBar', () => {
       const preview = screen.getByText('hello from the mic');
       expect(preview).not.toBe(textarea);
       expect(preview).toHaveAttribute('aria-live', 'polite');
-      expect(textarea.nextElementSibling).toBe(preview);
+      expect(textarea.parentElement).toBe(preview.parentElement);
 
       setVoice({ voiceState: 'transcribing' });
       expect(screen.queryByText('hello from the mic')).not.toBeInTheDocument();
@@ -2152,7 +2185,7 @@ describe('InputBar ArrowUp behavior', () => {
     expect(screen.getByRole('button', { name: 'Start voice input' })).toBeEnabled();
   });
 
-  it('enforces MAX_ATTACHMENTS atomically across concurrent file staging batches and revokes overflow blob URLs', async () => {
+  it('enforces MAX_ATTACHMENTS atomically across concurrent file staging batches and uploads no file over it', async () => {
     resetInputBarComposerSnapshotForTests();
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     let blobSeq = 0;
@@ -2209,7 +2242,8 @@ describe('InputBar ArrowUp behavior', () => {
     fireEvent.change(fileInput, { target: { files: [makePng('a1.png'), makePng('a2.png'), makePng('a3.png')] } });
     fireEvent.change(fileInput, { target: { files: [makePng('b1.png'), makePng('b2.png'), makePng('b3.png')] } });
 
-    await waitFor(() => expect(resolvers).toHaveLength(6));
+    // The first batch and one file of the second. The others are named, and nothing of them is uploaded or shown.
+    await waitFor(() => expect(resolvers).toHaveLength(4));
 
     await act(async () => {
       for (const resolve of resolvers) resolve();
@@ -2218,7 +2252,9 @@ describe('InputBar ArrowUp behavior', () => {
 
     const removeButtons = screen.getAllByRole('button', { name: /remove/i });
     expect(removeButtons).toHaveLength(4);
-    expect(revokeSpy).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/only 4 files are allowed per message/i)).toBeInTheDocument();
+    expect(createSpy).toHaveBeenCalledTimes(4);
+    expect(screen.getByText('Only 4 files are allowed per message. Not added: b2.png, b3.png.')).toBeInTheDocument();
+    fireEvent.click(removeButtons[0]);
+    expect(revokeSpy).toHaveBeenCalledExactlyOnceWith('blob:test-1');
   });
 });

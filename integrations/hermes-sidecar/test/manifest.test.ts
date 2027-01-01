@@ -18,14 +18,7 @@ import { readVendored } from './conformance/protocol-diff.js';
 import { schema } from './helpers/schema.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const { methods: publishedScopes } = readVendored().names;
-
-// Workboard declares these scopes in its OpenClaw plugin, not in the core protocol.
-const workboardScopes = new Map([
-  ['workboard.boards.list', 'operator.read'],
-  ['workboard.cards.list', 'operator.read'],
-  ['workboard.cards.update', 'operator.write'],
-]);
+const workboard = JSON.parse(fs.readFileSync(new URL('./fixtures/workboard-contract.json', import.meta.url), 'utf8')) as { methods: Record<string, { scope: string }>; events: Record<string, { scope: string }> };
 
 /**
  * Gateway methods named as the first argument of an RPC call in some source text: a string literal,
@@ -115,10 +108,14 @@ describe('manifest', () => {
 
   it('gives each method the scope the published schema gives it', () => {
     for (const entry of METHODS) {
-      // The default schema contains only a subset of methods. A supplied full schema is authoritative.
-      const inSchema = Object.hasOwn(schema.methods, entry.name);
-      const inNames = !process.env.HERMES_SIDECAR_PROTOCOL_SCHEMA && Object.hasOwn(publishedScopes, entry.name);
-      const published = inSchema ? schema.methods[entry.name].scope : inNames ? publishedScopes[entry.name] : undefined;
+      const plugin = workboard.methods[entry.name];
+      if (plugin) {
+        expect(schema.methods[entry.name], entry.name).toBeUndefined();
+        expect(entry).toMatchObject({ scope: plugin.scope, status: 'unsupported', owner: 'v1-out' });
+        expect(implementedMethods()).not.toContain(entry.name);
+        continue;
+      }
+      const published = schema.methods[entry.name]?.scope;
       // The pinned 2026.12.2 release predates viewer-only recovery. Pin its
       // newer scope explicitly and still compare any schema that includes it.
       if (entry.name === 'chat.pendingInputs.own') {
@@ -130,8 +127,22 @@ describe('manifest', () => {
         expect(published).toBeUndefined();
         continue;
       }
-      if (workboardScopes.has(entry.name) && !inSchema && !inNames) continue;
+      // The pinned plugin contract holds the board's reads only. The methods Nerve's
+      // Workboard controls call are registered by the same plugin, not by the core schema.
+      if (entry.name.startsWith('workboard.')) {
+        expect(published, entry.name).toBeUndefined();
+        expect(entry).toMatchObject({ status: 'unsupported', owner: 'v1-out' });
+        expect(implementedMethods()).not.toContain(entry.name);
+        continue;
+      }
       expect(entry.scope, entry.name).toBe(published);
+    }
+  });
+
+  it('keeps Workboard plugin events unsupported and unadvertised', () => {
+    for (const name of Object.keys(workboard.events)) {
+      expect(EVENTS.find((entry) => entry.name === name)).toMatchObject({ status: 'unsupported', owner: 'v1-out' });
+      expect(implementedEvents()).not.toContain(name);
     }
   });
 

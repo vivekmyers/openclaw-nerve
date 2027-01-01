@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { GatewayAttachmentPolicy } from '@/lib/gatewayPolicy';
 import type { OutgoingUploadPayload, SendResult } from './types';
 import { InputBar, resetInputBarComposerSnapshotForTests } from './InputBar';
+import { xhrThroughFetch } from '@/test/xhrThroughFetch';
 
 const MB = 1024 * 1024;
 
@@ -61,6 +62,11 @@ vi.mock('@/contexts/SettingsContext', () => ({
   useSettings: () => ({ liveTranscriptionPreview: false, sttInputMode: 'browser', sttProvider: 'browser' }),
 }));
 
+/** The name is there at once. The file goes along once its tile says that it is ready. */
+const isReady = (...names: string[]) => waitFor(() => {
+  for (const name of names) expect(screen.getByText(name).closest('li')).toHaveAttribute('data-attachment-state', 'ready');
+});
+
 describe('InputBar with a Gateway that takes files', () => {
   const originalFetch = global.fetch;
   const originalCreateObjectUrl = global.URL.createObjectURL;
@@ -69,6 +75,7 @@ describe('InputBar with a Gateway that takes files', () => {
 
   beforeEach(() => {
     resetInputBarComposerSnapshotForTests();
+    xhrThroughFetch();
     roomMock.value = 'agent:main:main';
     voiceStateMock.value = 'idle';
     policyMock.value = { maxBytes: 20 * MB, maxImageBytes: 6 * MB, maxPayload: 25 * MB };
@@ -149,10 +156,7 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(fileOf('report.pdf', 'application/pdf', 12_635), fileOf('data.csv', 'text/csv', 2_048));
 
-      await waitFor(() => {
-        expect(screen.getByText('report.pdf')).toBeInTheDocument();
-        expect(screen.getByText('data.csv')).toBeInTheDocument();
-      });
+      await isReady('report.pdf', 'data.csv');
       expect(screen.getByText('PDF')).toBeInTheDocument();
       expect(screen.getByText('CSV')).toBeInTheDocument();
       expect(screen.getByText('12.3 KB')).toBeInTheDocument();
@@ -164,14 +168,14 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(fileOf('notes.md', '', 300));
 
-      await waitFor(() => expect(screen.getByText('notes.md')).toBeInTheDocument());
+      await isReady('notes.md');
       expect(screen.getByText('MD')).toBeInTheDocument();
     });
 
     it('lets a chip be removed', async () => {
       render(<InputBar onSend={vi.fn()} />);
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
 
       fireEvent.click(screen.getByLabelText('Remove report.pdf'));
 
@@ -183,10 +187,7 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(fileOf('shot.png', 'image/png', 50_000), fileOf('report.pdf', 'application/pdf', 100));
 
-      await waitFor(() => {
-        expect(screen.getByText('shot.png')).toBeInTheDocument();
-        expect(screen.getByText('report.pdf')).toBeInTheDocument();
-      });
+      await isReady('shot.png', 'report.pdf');
       expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'blob:preview');
       expect(resolveCalls()).toHaveLength(0);
     });
@@ -199,14 +200,14 @@ describe('InputBar with a Gateway that takes files', () => {
       const event = paste({ kind: 'file', file: fileOf('summary.pdf', 'application/pdf', 900) });
 
       expect(event.defaultPrevented).toBe(true);
-      await waitFor(() => expect(screen.getByText('summary.pdf')).toBeInTheDocument());
+      await isReady('summary.pdf');
     });
 
     it('sends a pasted file as a paste', async () => {
       const onSend = vi.fn();
       render(<InputBar onSend={onSend} />);
       paste({ kind: 'file', file: fileOf('summary.pdf', 'application/pdf', 900) });
-      await waitFor(() => expect(screen.getByText('summary.pdf')).toBeInTheDocument());
+      await isReady('summary.pdf');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -219,7 +220,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const onSend = vi.fn(() => new Promise<SendResult>((resolve) => { settle = resolve; }));
       render(<InputBar onSend={onSend} />);
       paste({ kind: 'file', file: fileOf('shot.png', 'image/png', 900) });
-      await waitFor(() => expect(screen.getByText('shot.png')).toBeInTheDocument());
+      await isReady('shot.png');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -244,7 +245,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const event = pasteAt(screen.getByLabelText('Message input'), { kind: 'file', file: fileOf('screenshot.png', 'image/png', 900) });
 
       expect(event.defaultPrevented).toBe(true);
-      await waitFor(() => expect(screen.getByText('screenshot.png')).toBeInTheDocument());
+      await isReady('screenshot.png');
     });
 
     it('pastes the text of cells copied from a spreadsheet and attaches no picture of them', async () => {
@@ -273,7 +274,7 @@ describe('InputBar with a Gateway that takes files', () => {
       );
 
       expect(event.defaultPrevented).toBe(true);
-      await waitFor(() => expect(screen.getByText('summary.pdf')).toBeInTheDocument());
+      await isReady('summary.pdf');
     });
 
     it('attaches several files copied in Finder, whose names come one to a line', async () => {
@@ -287,10 +288,7 @@ describe('InputBar with a Gateway that takes files', () => {
       );
 
       expect(event.defaultPrevented).toBe(true);
-      await waitFor(() => {
-        expect(screen.getByText('summary.pdf')).toBeInTheDocument();
-        expect(screen.getByText('data.csv')).toBeInTheDocument();
-      });
+      await isReady('summary.pdf', 'data.csv');
     });
 
     it('pastes as text a clipboard that only mentions a file name among other words', async () => {
@@ -427,7 +425,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const pdf = fileOf('report.pdf', 'application/pdf', 12_635);
       const csv = fileOf('data.csv', 'text/csv', 27);
       pick(pdf, csv);
-      await waitFor(() => expect(screen.getByText('data.csv')).toBeInTheDocument());
+      await isReady('data.csv');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -450,7 +448,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const onSend = vi.fn().mockResolvedValue({ ok: true });
       render(<InputBar onSend={onSend} />);
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -464,10 +462,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const shot = fileOf('shot.png', 'image/png', 50_000);
       const report = fileOf('report.pdf', 'application/pdf', 100);
       pick(shot, report);
-      await waitFor(() => {
-        expect(screen.getByText('shot.png')).toBeInTheDocument();
-        expect(screen.getByText('report.pdf')).toBeInTheDocument();
-      });
+      await isReady('shot.png', 'report.pdf');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -486,7 +481,7 @@ describe('InputBar with a Gateway that takes files', () => {
       render(<InputBar onSend={onSend} />);
       const shot = fileOf('shot.png', 'image/png', 2 * MB);
       pick(shot);
-      await waitFor(() => expect(screen.getByText('shot.png')).toBeInTheDocument());
+      await isReady('shot.png');
       expect(screen.getByAltText('shot.png')).toHaveAttribute('src', 'blob:preview');
       expect(document.querySelector('[data-attachment-state="error"]')).toBeNull();
 
@@ -507,7 +502,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const input = screen.getByLabelText('Message input') as HTMLTextAreaElement;
       fireEvent.input(input, { target: { value: 'here you go' } });
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -520,12 +515,12 @@ describe('InputBar with a Gateway that takes files', () => {
       const onSend = vi.fn().mockReturnValue(new Promise<SendResult>((resolve) => { accept = resolve; }));
       render(<InputBar onSend={onSend} />);
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
       fireEvent.click(screen.getByLabelText('Send message'));
       await waitFor(() => expect(onSend).toHaveBeenCalled());
 
       pick(fileOf('notes.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('notes.pdf')).toBeInTheDocument());
+      await isReady('notes.pdf');
       await act(async () => { accept({ ok: true }); });
 
       await waitFor(() => expect(screen.queryByText('report.pdf')).not.toBeInTheDocument());
@@ -545,13 +540,20 @@ describe('InputBar with a Gateway that takes files', () => {
       expect(resolveCalls()).toHaveLength(0);
     });
 
-    it('refuses an image over the image limit, even under the file limit, and stages nothing', async () => {
-      render(<InputBar onSend={vi.fn()} />);
+    it('refuses an image over the image limit, even under the file limit, and sends nothing without it', async () => {
+      const onSend = vi.fn();
+      render(<InputBar onSend={onSend} />);
+      const input = screen.getByLabelText('Message input');
+      fireEvent.input(input, { target: { value: 'look at this' } });
 
       pick(fileOf('big.png', 'image/png', 7 * MB));
 
       await waitFor(() => expect(screen.getByText(/"big.png" is 7 MB, over the Gateway's limit of 6 MB for one image/)).toBeInTheDocument());
-      expect(screen.queryByText('big.png')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Retry big.png')).not.toBeInTheDocument();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await act(async () => { await Promise.resolve(); });
+      expect(onSend).not.toHaveBeenCalled();
+      expect(screen.getByText('big.png')).toBeInTheDocument();
       expect(resolveCalls()).toHaveLength(0);
     });
 
@@ -569,11 +571,11 @@ describe('InputBar with a Gateway that takes files', () => {
       render(<InputBar onSend={onSend} />);
       fireEvent.input(screen.getByLabelText('Message input'), { target: { value: 'with a big one' } });
       pick(fileOf('big.zip', 'application/zip', 21 * MB), fileOf('ok.txt', 'text/plain', 10));
-      await waitFor(() => expect(screen.getByText('ok.txt')).toBeInTheDocument());
+      await isReady('ok.txt');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
-      await waitFor(() => expect(screen.getByText(/Remove the attachments marked in red/)).toBeInTheDocument());
+      expect(screen.getByLabelText('Send message')).toHaveAccessibleDescription('Remove 1 file');
       expect(onSend).not.toHaveBeenCalled();
       expect((screen.getByLabelText('Message input') as HTMLTextAreaElement).value).toBe('with a big one');
 
@@ -589,7 +591,7 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(fileOf('one.bin', 'application/octet-stream', 12 * MB), fileOf('two.bin', 'application/octet-stream', 8 * MB));
 
-      await waitFor(() => expect(screen.getByText('two.bin')).toBeInTheDocument());
+      await isReady('one.bin');
       expect(screen.getAllByText(/the Gateway reads at most 25 MB in a request/).length).toBeGreaterThan(0);
       const chips = [...document.querySelectorAll('[data-attachment-state="error"]')];
       expect(chips).toHaveLength(1);
@@ -602,11 +604,13 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(fileOf('one.pdf', 'application/pdf', 10 * MB), fileOf('two.pdf', 'application/pdf', 10 * MB));
       await waitFor(() => expect(document.querySelectorAll('[data-attachment-state="error"]')).toHaveLength(1));
+      await isReady('one.pdf');
 
       fireEvent.click(screen.getByLabelText('Remove one.pdf'));
 
       await waitFor(() => expect(document.querySelectorAll('[data-attachment-state="error"]')).toHaveLength(0));
       expect(screen.queryByText(/too large for one message/)).not.toBeInTheDocument();
+      await isReady('two.pdf');
       fireEvent.click(screen.getByLabelText('Send message'));
       await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
       expect(sentPayload(onSend).gatewayFiles?.map((f) => f.file.name)).toEqual(['two.pdf']);
@@ -616,7 +620,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const onSend = vi.fn().mockResolvedValue({ ok: true });
       render(<InputBar onSend={onSend} />);
       pick(fileOf('big.bin', 'application/octet-stream', 18 * MB), fileOf('note.txt', 'text/plain', 10));
-      await waitFor(() => expect(screen.getByText('note.txt')).toBeInTheDocument());
+      await isReady('note.txt');
       expect(document.querySelectorAll('[data-attachment-state="error"]')).toHaveLength(0);
 
       // 2 MB of text no longer leaves the 18 MB file room in the request, so removing the other file marks it
@@ -628,7 +632,6 @@ describe('InputBar with a Gateway that takes files', () => {
       fireEvent.click(screen.getByLabelText('Send message'));
 
       await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
-      expect(screen.queryByText(/Remove the attachments marked in red/)).not.toBeInTheDocument();
       expect(sentPayload(onSend).gatewayFiles?.map((f) => f.file.name)).toEqual(['big.bin']);
     });
 
@@ -636,12 +639,12 @@ describe('InputBar with a Gateway that takes files', () => {
       const onSend = vi.fn().mockResolvedValue({ ok: true });
       render(<InputBar onSend={onSend} />);
       pick(fileOf('big.bin', 'application/octet-stream', 18 * MB));
-      await waitFor(() => expect(screen.getByText('big.bin')).toBeInTheDocument());
+      await isReady('big.bin');
 
       fireEvent.input(screen.getByLabelText('Message input'), { target: { value: 'x'.repeat(2 * MB) } });
       fireEvent.click(screen.getByLabelText('Send message'));
 
-      await waitFor(() => expect(screen.getByText(/Remove the attachments marked in red/)).toBeInTheDocument());
+      expect(screen.getByLabelText('Send message')).toHaveAccessibleDescription('Remove 1 file');
       expect(onSend).not.toHaveBeenCalled();
       expect(document.querySelectorAll('[data-attachment-state="error"]')).toHaveLength(1);
     });
@@ -654,7 +657,7 @@ describe('InputBar with a Gateway that takes files', () => {
         fileOf('two.bin', 'application/octet-stream', 1 * MB),
         fileOf('three.bin', 'application/octet-stream', 8 * MB),
       );
-      await waitFor(() => expect(screen.getByText('three.bin')).toBeInTheDocument());
+      await isReady('one.bin', 'two.bin');
 
       fireEvent.click(screen.getByLabelText('Remove two.bin'));
 
@@ -670,7 +673,7 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(fileOf('video.mp4', 'video/mp4', 20 * MB));
 
-      await waitFor(() => expect(screen.getByText('video.mp4')).toBeInTheDocument());
+      await isReady('video.mp4');
       expect(document.querySelector('[data-attachment-state="error"]')).toBeNull();
     });
 
@@ -679,7 +682,7 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(fileOf('deck.pptx', '', 9 * MB));
 
-      await waitFor(() => expect(screen.getByText('deck.pptx')).toBeInTheDocument());
+      await isReady('deck.pptx');
       expect(document.querySelector('[data-attachment-state="error"]')).toBeNull();
       expect(screen.queryByText(/too large to send as a browser upload/i)).not.toBeInTheDocument();
     });
@@ -689,7 +692,7 @@ describe('InputBar with a Gateway that takes files', () => {
 
       pick(...['a', 'b', 'c', 'd', 'e'].map((n) => fileOf(`${n}.txt`, 'text/plain', 10)));
 
-      await waitFor(() => expect(screen.getByText('d.txt')).toBeInTheDocument());
+      await isReady('d.txt');
       expect(screen.queryByText('e.txt')).not.toBeInTheDocument();
       expect(screen.getByText(/Only 4 files are allowed per message/)).toBeInTheDocument();
     });
@@ -703,7 +706,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const input = screen.getByLabelText('Message input') as HTMLTextAreaElement;
       fireEvent.input(input, { target: { value: 'please read it' } });
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -718,7 +721,7 @@ describe('InputBar with a Gateway that takes files', () => {
         .mockResolvedValueOnce({ ok: true } satisfies SendResult);
       render(<InputBar onSend={onSend} />);
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
 
       fireEvent.click(screen.getByLabelText('Send message'));
       await waitFor(() => expect(screen.getByText(/did not take this message: busy/)).toBeInTheDocument());
@@ -772,7 +775,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const input = screen.getByLabelText('Message input') as HTMLTextAreaElement;
       fireEvent.input(input, { target: { value: 'what is wrong here?' } });
       paste({ kind: 'file', file: fileOf('screenshot.png', 'image/png', 100) });
-      await waitFor(() => expect(screen.getByText('screenshot.png')).toBeInTheDocument());
+      await isReady('screenshot.png');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -788,7 +791,7 @@ describe('InputBar with a Gateway that takes files', () => {
       const input = screen.getByLabelText('Message input') as HTMLTextAreaElement;
       fireEvent.input(input, { target: { value: 'for the first room' } });
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
       fireEvent.click(screen.getByLabelText('Send message'));
       await waitFor(() => expect(onSend).toHaveBeenCalled());
 
@@ -822,7 +825,7 @@ describe('InputBar with a Gateway that takes files', () => {
       fireEvent.input(input, { target: { value: 'for the first room' } });
       await waitFor(() => expect(fileInput().accept).toBe('*/*'));
       pick(fileOf('one.png', 'image/png', 1000));
-      await waitFor(() => expect(screen.getByText('one.png')).toBeInTheDocument());
+      await isReady('one.png');
 
       fireEvent.click(screen.getByLabelText('Send message'));
       roomMock.value = 'agent:other:main';
@@ -845,14 +848,14 @@ describe('InputBar with a Gateway that takes files', () => {
       const onSend = vi.fn().mockReturnValue(new Promise<SendResult>((resolve) => { refuse = resolve; }));
       const { rerender } = render(<InputBar onSend={onSend} />);
       pick(fileOf('report.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('report.pdf')).toBeInTheDocument());
+      await isReady('report.pdf');
       fireEvent.click(screen.getByLabelText('Send message'));
       await waitFor(() => expect(onSend).toHaveBeenCalled());
 
       roomMock.value = 'agent:other:main';
       rerender(<InputBar onSend={onSend} isGenerating />);
       pick(fileOf('notes.pdf', 'application/pdf', 100));
-      await waitFor(() => expect(screen.getByText('notes.pdf')).toBeInTheDocument());
+      await isReady('notes.pdf');
       await act(async () => { refuse({ ok: false, error: 'Not connected' }); });
 
       await waitFor(() => expect(screen.queryByText('report.pdf')).not.toBeInTheDocument());
@@ -888,7 +891,7 @@ describe('InputBar with a Gateway that takes files', () => {
       render(<InputBar onSend={onSend} />);
       await waitFor(() => expect(fileInput().accept).toBe('*/*'));
       pick(fileOf('notes.pdf', 'application/pdf', 400_000));
-      await waitFor(() => expect(screen.getByText('notes.pdf')).toBeInTheDocument());
+      await isReady('notes.pdf');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 
@@ -904,7 +907,7 @@ describe('InputBar with a Gateway that takes files', () => {
       render(<InputBar onSend={onSend} />);
       await waitFor(() => expect(fileInput().accept).toBe('*/*'));
       pick(fileOf('shot.png', 'image/png', 50_000));
-      await waitFor(() => expect(screen.getByText('shot.png')).toBeInTheDocument());
+      await isReady('shot.png');
 
       fireEvent.click(screen.getByLabelText('Send message'));
 

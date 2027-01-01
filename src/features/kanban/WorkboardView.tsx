@@ -3,7 +3,7 @@ import { ChevronLeft, Network, RefreshCw, SquareKanban } from 'lucide-react';
 import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
 import { ToolButton } from '@/components/ui/ToolButton';
 import { WordButton } from '@/components/ui/WordButton';
-import { useAgents } from '@/features/sessions/useAgents';
+import { useAgents, type KnownAgent } from '@/features/sessions/useAgents';
 import { PanelBar, PanelScroll, PanelSearch } from '@/features/workspace/panel';
 import { useBackHandler } from '@/hooks/useBackHandler';
 import { TOGGLE_GRAPH_EVENT } from '@/hooks/useAppKeys';
@@ -16,15 +16,11 @@ import { useTriageDeps } from './hooks/useTriageDeps';
 import './workboard-dag.css';
 import { useWorkboard, type Workboard } from './hooks/useWorkboard';
 import { People } from './lib/people';
-import { NERVE_BOARD, type WorkboardCard, type WorkboardStatus } from './lib/workboard';
+import { NERVE_BOARD, WORKBOARD_LANES, WORKBOARD_STATUSES, type CardChange, type WorkboardCard, type WorkboardStatus } from './lib/workboard';
 import './board.css';
 import './workboard.css';
 
-const LANES: Record<WorkboardStatus, string> = {
-  running: 'Running', blocked: 'Blocked', review: 'Review', ready: 'Ready', todo: 'To do',
-  scheduled: 'Scheduled', triage: 'Triage', backlog: 'Backlog', done: 'Done',
-};
-const ORDER = Object.keys(LANES) as WorkboardStatus[];
+const ORDER = Object.keys(WORKBOARD_LANES) as WorkboardStatus[];
 const PAGE = 50;
 
 function SourcePicker({ board }: { board: Workboard }) {
@@ -53,7 +49,7 @@ interface WorkboardViewProps {
   children: (source: ReactNode) => ReactNode;
 }
 
-/** Mount just the selected source. Workboard cards never enter the local edit, proposal or drag paths. */
+/** Mount just the selected source. Workboard cards never enter the local edit, proposal or drag paths: their owner and status are written to the gateway that holds them. */
 export function WorkboardView({ active = true, stacked = false, onOpenBoard, localRequest, children }: WorkboardViewProps) {
   const board = useWorkboard(active);
   const { available, boardId, setBoardId, scopeKey } = board;
@@ -76,15 +72,15 @@ export function WorkboardView({ active = true, stacked = false, onOpenBoard, loc
 }
 
 interface CardList {
+  agents: readonly KnownAgent[];
   names: ReadonlyMap<string, string>;
   people: People;
 }
 
 function matches(card: WorkboardCard, query: string, { names, people }: CardList) {
-  if (!query) return true;
   const contains = (word?: string) => word?.toLowerCase().includes(query);
   return contains(card.title) || contains(card.agentId) || contains(names.get(card.boardId)) || contains(card.id)
-    || contains(card.boardId) || contains(LANES[card.status]) || contains(card.priority) || card.labels.some(contains)
+    || contains(card.boardId) || contains(WORKBOARD_LANES[card.status]) || contains(card.priority) || card.labels.some(contains)
     || (card.agentId && contains(people.agent(card.agentId).name)) || contains(card.notes);
 }
 
@@ -96,11 +92,12 @@ interface RemoteBoardProps {
 }
 
 function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) {
-  const { boards, cards, boardId, showDone, setShowDone, doneCount, unfinishedCount, loading, progress, refreshing, error, refresh } = board;
+  const { boards, cards, all, boardId, showDone, setShowDone, doneCount, unfinishedCount, waiting, loading, progress, refreshing, error, refresh, canMove, canAssign, change } = board;
   const agents = useAgents();
-  const list = useMemo(() => ({ names: new Map(boards.map(({ id, name }) => [id, name])), people: new People(agents) }), [boards, agents]);
+  const list = useMemo(() => ({ agents, names: new Map(boards.map(({ id, name }) => [id, name])), people: new People(agents) }), [boards, agents]);
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'list' | 'graph'>('list');
+  const graph = view === 'graph';
   // `v`, or g then g, on the board of the Tasks view; the one beside a chat keeps its view
   useEffect(() => {
     if (stacked) return;
@@ -108,44 +105,63 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
     window.addEventListener(TOGGLE_GRAPH_EVENT, toggle);
     return () => window.removeEventListener(TOGGLE_GRAPH_EVENT, toggle);
   }, [stacked]);
-  const triage = useTriageDeps(cards, refresh, typeof boardId === "string" ? boardId : null);
+  // Auto-link: inferred dependencies drawn on the graph, and written as parents onto cards still in Triage
+  const triage = useTriageDeps(cards, refresh, typeof boardId === 'string' ? boardId : null);
   const gateway = useGatewayOptional();
   const dagActions = useMemo<DagActions | undefined>(() => {
     const rpc = gateway?.rpc;
     if (!rpc) return undefined;
     const can = (method: string) => !gateway?.methods || gateway.methods.has(method);
-    const latest = (id: string) => cards.find((card) => card.id === id);
     return {
       ...(can('workboard.cards.comment') && { comment: async (id: string, body: string) => { await rpc('workboard.cards.comment', { id, body }); refresh(); } }),
-      ...(can('workboard.cards.update') && { reassign: async (id: string, agentId: string | null) => {
-        await rpc('workboard.cards.update', { id, expectedUpdatedAt: latest(id)?.updatedAt, patch: { agentId } });
-        refresh();
+      // Through the same guarded change as the task page, so a change made elsewhere meanwhile is not written over
+      ...(canAssign && { reassign: async (id: string, agentId: string | null) => {
+        const card = all.find((one) => one.id === id);
+        if (!card) throw new Error('The task is no longer on this board.');
+        const why = await change(card, { agentId });
+        if (why) throw new Error(why);
       } }),
     };
-  }, [gateway, cards, refresh]);
+  }, [gateway, all, refresh, canAssign, change]);
   const query = search.trim().toLowerCase();
+  // Names matter to a search only. Without one a new session elsewhere does not lay the graph out again
+  const words = query ? list : null;
+  const shown = useMemo(() => (words ? cards.filter((card) => matches(card, query, words)) : cards), [cards, query, words]);
   const lanes = useMemo(() => {
     const groups = new Map<WorkboardStatus, WorkboardCard[]>();
-    for (const card of cards) {
-      if (!matches(card, query, list)) continue;
+    for (const card of shown) {
       const lane = groups.get(card.status);
       if (lane) lane.push(card);
       else groups.set(card.status, [card]);
     }
     return ORDER.filter((status) => groups.has(status)).map((status) => {
       const items = groups.get(status)!;
-      return { status, title: LANES[status], count: items.length, items };
+      return { status, title: WORKBOARD_LANES[status], count: items.length, items };
     });
-  }, [cards, query, list]);
+  }, [shown]);
 
   const [selection, setSelection] = useState<Pick<WorkboardCard, 'boardId' | 'id'> | null>(null);
-  const selected = selection && cards.find((card) => card.id === selection.id && card.boardId === selection.boardId);
-  // A failed first read withdraws its partial cards. Reveal the error and Retry, not a missing-task page.
-  if (error && selection && !selected) setSelection(null);
+  // One moved to Done stays open, though the list no longer shows it
+  const selected = selection && all.find((card) => card.id === selection.id && card.boardId === selection.boardId);
+  // A failed or cut first read withdraws its partial cards. Reveal what the list says, not a missing-task page.
+  if ((error || waiting) && selection && !selected) setSelection(null);
+  /* One change at a time. What came of it is told here, so it is not lost with the page of the task. */
+  const [saving, setSaving] = useState<Saving | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = async (card: WorkboardCard, next: CardChange) => {
+    if (saving) return;
+    setSaving({ id: card.id, ...next });
+    setProblem(null);
+    const why = await change(card, next);
+    setSaving(null);
+    if (why) setProblem(`${card.title}: ${why}`);
+  };
+
   const opener = useRef<HTMLButtonElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const open = useCallback(({ id, boardId }: WorkboardCard, button: HTMLButtonElement) => {
     opener.current = button;
+    setProblem(null);
     setSelection({ id, boardId });
   }, []);
   const close = useCallback(() => setSelection(null), []);
@@ -161,7 +177,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
 
   const scroller = useRef<HTMLDivElement>(null);
   const pageKey = JSON.stringify([boardId, query]);
-  const done = progress ? `${doneCount}+` : loading ? '…' : doneCount;
+  const done = progress ? `${doneCount}+` : loading || waiting ? '…' : doneCount;
   return (
     <div ref={root} className="task-board workboard" data-stacked={stacked ? '' : undefined}>
       <div className="workboard-list" inert={selection ? true : undefined}>
@@ -172,27 +188,29 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           <PanelSearch label="Search tasks" value={search} onChange={setSearch} />
           <ToolButton pressed={showDone} label="Show completed" onClick={() => setShowDone(!showDone)}
             word={<>Done <span className="min-w-[5ch] tabular-nums">{done}</span></>} />
-          <ToolButton icon={Network} pressed={view === 'graph'} label="Show linked cards as a graph" word="Graph" title={stacked ? undefined : 'Show linked cards as a graph (V)'} aria-keyshortcuts={stacked ? undefined : 'V'} onClick={() => setView(view === 'graph' ? 'list' : 'graph')} />
+          <ToolButton icon={Network} pressed={graph} label="Show linked cards as a graph" word="Graph" title={stacked ? undefined : 'Show linked cards as a graph (V)'} aria-keyshortcuts={stacked ? undefined : 'V'} onClick={() => setView(graph ? 'list' : 'graph')} />
           {triage.canWrite && <ToolButton pressed={triage.enabled} label="Add inferred dependencies to cards in triage" word="Auto-link" onClick={() => triage.setEnabled(!triage.enabled)} />}
-          <ToolButton icon={RefreshCw} label="Refresh Workboard" disabled={refreshing || loading} onClick={refresh} />
+          <ToolButton icon={RefreshCw} label="Refresh Workboard" disabled={refreshing || loading || waiting} onClick={refresh} />
         </header>
         <p className="workboard-summary type-small">
-          OpenClaw Workboard · Read-only
-          {!error && <span role="status" className="tabular-nums">
+          OpenClaw Workboard{!canMove && !canAssign && ' · Read-only'}
+          {!error && !waiting && <span role="status" className="tabular-nums">
             {progress ? ` · Read ${progress.read} of ${progress.total} · ${unfinishedCount} open so far`
               : loading ? ' · Loading…' : ` · ${unfinishedCount} open`}
           </span>}
         </p>
         {error && <p role="alert" className="board-note type-small">{cards.length > 0 && 'Showing the last available tasks. '}{error}{' '}
           <WordButton disabled={refreshing} onClick={refresh}>Retry</WordButton></p>}
-        {lanes.length === 0 && !loading && !progress && !error && (
+        {!selection && problem && <p role="alert" className="board-note type-small text-red-text">{problem}</p>}
+        {waiting && <p role="status" className="board-note type-text">Not connected. These tasks load once the line is back.</p>}
+        {lanes.length === 0 && !waiting && !loading && !progress && !error && (
           <p role="status" className="board-note type-text">
             {query ? 'No matching tasks.' : !showDone && doneCount ? 'All tasks are done.' : 'No tasks on this board.'}
           </p>
         )}
-        {view === 'graph' && <div className="board-scroll"><WorkboardDag cards={lanes.flatMap((lane) => lane.items)} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} suggested={triage.deps} actions={dagActions} /></div>}
-        {view === 'list' && !stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
-        {view === 'list' && lanes.length > 0 && (
+        {graph && lanes.length > 0 && <div className="board-scroll"><WorkboardDag cards={shown} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} suggested={triage.deps} actions={dagActions} /></div>}
+        {!graph && !stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
+        {!graph && lanes.length > 0 && (
           <div className="board-scroll" key={pageKey} ref={scroller}>
             <div className="board-lanes" style={{ '--lanes': lanes.length } as CSSProperties}>
               {lanes.map(({ status, items }) => <WorkboardLane key={status} status={status} cards={items} list={list} onOpen={open} />)}
@@ -200,7 +218,10 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           </div>
         )}
       </div>
-      {selection && <WorkboardDetails card={selected ?? undefined} list={list} onClose={close} />}
+      {selection && (
+        <WorkboardDetails card={selected ?? undefined} list={list} onClose={close} problem={problem} saving={saving}
+          onMove={canMove ? save : undefined} onAssign={canAssign ? save : undefined} />
+      )}
     </div>
   );
 }
@@ -222,9 +243,9 @@ function WorkboardLane({ status, cards, list, onOpen }: {
     firstNew.current = null;
   }, [limit]);
   return (
-    <section className="board-lane" data-lane={status} aria-label={LANES[status]}>
+    <section className="board-lane" data-lane={status} aria-label={WORKBOARD_LANES[status]}>
       <div className="lane-head" data-column-head="">
-        <h2 className="type-card flex-1">{LANES[status]}</h2>
+        <h2 className="type-card flex-1">{WORKBOARD_LANES[status]}</h2>
         <span className="type-mono">{cards.length}</span>
       </div>
       <div ref={lane} className="lane-cards paper-graph">
@@ -237,7 +258,7 @@ function WorkboardLane({ status, cards, list, onOpen }: {
               {person ? <AgentKey decorative agentId={card.agentId} name={person.name} letters={person.letters} state={light} /> : <PersonKey decorative who="nobody" />}
               <span className="min-w-0">
                 <span className="type-card workboard-title">{card.title}</span>
-                <span className="type-small block truncate">{person?.name ?? 'Unassigned'} · {list.names.get(card.boardId) ?? card.boardId} · {LANES[status]}</span>
+                <span className="type-small block truncate">{person?.name ?? 'Unassigned'} · {list.names.get(card.boardId) ?? card.boardId} · {WORKBOARD_LANES[status]}</span>
               </span>
             </button>
           );
@@ -252,11 +273,28 @@ function WorkboardLane({ status, cards, list, onOpen }: {
   );
 }
 
-function WorkboardDetails({ card, list, onClose }: { card?: WorkboardCard; list: CardList; onClose: () => void }) {
+type Saving = { id: string } & CardChange;
+type Save = (card: WorkboardCard, change: CardChange) => Promise<void>;
+
+interface WorkboardDetailsProps {
+  card?: WorkboardCard;
+  list: CardList;
+  onClose: () => void;
+  saving: Saving | null;
+  problem: string | null;
+  /** Left out while the gateway does not take the change: the page then only says how it stands. */
+  onMove?: Save;
+  onAssign?: Save;
+}
+
+function WorkboardDetails({ card, list, onClose, saving, problem, onMove, onAssign }: WorkboardDetailsProps) {
   const now = useMinute();
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { back.current?.focus(); }, []);
   const person = card?.agentId ? list.people.agent(card.agentId) : null;
+  const mine = saving?.id === card?.id ? saving : null;
+  const status = mine && 'status' in mine ? mine.status : card?.status;
+  const owner = (mine && 'agentId' in mine ? mine.agentId : card?.agentId) ?? '';
   const when = (at: number) => `${formatDate(at, now)} at ${formatClock(at)}`;
   return (
     <aside className="board-aside" aria-label={card?.title ?? 'Task details'} data-owns-escape="" onKeyDown={(event) => {
@@ -271,15 +309,29 @@ function WorkboardDetails({ card, list, onClose }: { card?: WorkboardCard; list:
           <>
             <h2 className="type-title">{card.title}</h2>
             <dl className="type-text">
-              <dt>Status</dt><dd>{LANES[card.status]}</dd>
+              <dt>Status</dt><dd>{onMove ? (
+                <select className="select" aria-label="Status" value={status} disabled={saving !== null && !mine}
+                  onChange={(event) => void onMove(card, { status: event.target.value as WorkboardStatus })}>
+                  {WORKBOARD_STATUSES.map((value) => <option key={value} value={value}>{WORKBOARD_LANES[value]}</option>)}
+                </select>
+              ) : WORKBOARD_LANES[card.status]}</dd>
               <dt>Board</dt><dd>{list.names.get(card.boardId) ?? card.boardId}</dd>
-              <dt>Agent</dt><dd>{person ? <><AgentKey decorative size={22} agentId={card.agentId} name={person.name} letters={person.letters} /> {person.name} ({card.agentId})</> : 'Unassigned'}</dd>
+              <dt>Agent</dt><dd>{onAssign ? (
+                <select className="select" aria-label="Agent" value={owner} disabled={saving !== null && !mine}
+                  onChange={(event) => void onAssign(card, { agentId: event.target.value || null })}>
+                  <option value="">Unassigned</option>
+                  {person && !list.agents.some(({ id }) => id === card.agentId) && <option value={card.agentId}>{person.name}</option>}
+                  {list.agents.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              ) : person ? <><AgentKey decorative size={22} agentId={card.agentId} name={person.name} letters={person.letters} /> {person.name} ({card.agentId})</> : 'Unassigned'}</dd>
               <dt>Priority</dt><dd>{card.priority}</dd>
               {card.labels.length > 0 && <><dt>Labels</dt><dd>{card.labels.join(', ')}</dd></>}
               <dt>Task ID</dt><dd>{card.id}</dd>
               {card.createdAt > 0 && <><dt>Created</dt><dd>{when(card.createdAt)}</dd></>}
               {card.updatedAt > 0 && <><dt>Updated</dt><dd>{when(card.updatedAt)}</dd></>}
             </dl>
+            {mine && <p role="status" className="type-small">Saving…</p>}
+            {problem && <p role="alert" className="type-small text-red-text">{problem}</p>}
             {card.notes && <><h3 className="type-card">Notes</h3><p className="type-text whitespace-pre-wrap">{card.notes}</p></>}
           </>
         )}
