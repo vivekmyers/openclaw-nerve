@@ -16,6 +16,6 @@ export function localDagCards(tasks: readonly KanbanTask[]): WorkboardCard[] {
     notes: task.descriptionPreview ?? task.description,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
-    parents: task.prerequisiteIds ?? [],
+    links: (task.prerequisiteIds ?? []).map((targetCardId) => ({ type: 'parent', targetCardId })),
   }));
 }

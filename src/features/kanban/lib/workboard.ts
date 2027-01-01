@@ -81,6 +81,12 @@ function linksOf(links: unknown): CardLink[] {
     ? [{ type: link.type, targetCardId: link.targetCardId }] : []));
 }
 
+/** The card's links with its `parents` as parent links too, so a parent set either way is one link. */
+export function withParents<T extends Pick<WorkboardCard, 'links' | 'parents'>>(card: T): T {
+  const missing = (card.parents ?? []).filter((id) => !card.links?.some((link) => link.type === 'parent' && link.targetCardId === id));
+  return missing.length ? { ...card, links: [...(card.links ?? []), ...missing.map((targetCardId) => ({ type: 'parent' as const, targetCardId }))] } : card;
+}
+
 /** Keep only fields the view uses. The wire rows also contain worker history and artifacts. */
 function cardOf(row: Row, boardId: string): WorkboardCard | null {
   const metadata = record(row.metadata) ? row.metadata : undefined;
@@ -94,7 +100,7 @@ function cardOf(row: Row, boardId: string): WorkboardCard | null {
     throw new Error('Invalid Workboard card');
   }
   const links = linksOf(metadata?.links);
-  return {
+  return withParents<WorkboardCard>({
     id, boardId, title, status: status as WorkboardStatus, priority, createdAt, updatedAt,
     labels: Array.isArray(labels) ? labels.filter((label): label is string => typeof label === 'string') : [],
     ...(typeof notes === 'string' && { notes }),
@@ -102,7 +108,7 @@ function cardOf(row: Row, boardId: string): WorkboardCard | null {
     ...(links.length > 0 && { links }),
     ...(Array.isArray(metadata?.links) && { metadata: { links: metadata.links as unknown[] } }),
     ...(Array.isArray(row.parents) && { parents: (row.parents as unknown[]).filter((p): p is string => typeof p === 'string') }),
-  };
+  });
 }
 
 /** One field at a time: the gateway moves a card by its own method, and patches the owner. */

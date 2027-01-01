@@ -17,6 +17,8 @@ import './workboard-dag.css';
 import { useWorkboard, type Workboard } from './hooks/useWorkboard';
 import { People } from './lib/people';
 import { NERVE_BOARD, WORKBOARD_LANES, WORKBOARD_STATUSES, type CardChange, type WorkboardCard, type WorkboardStatus } from './lib/workboard';
+import { cardKey, type DagEdge } from './lib/workboardDag';
+import { inferDeps } from './lib/workboardDeps';
 import './board.css';
 import './workboard.css';
 
@@ -84,6 +86,14 @@ function matches(card: WorkboardCard, query: string, { names, people }: CardList
     || (card.agentId && contains(people.agent(card.agentId).name)) || contains(card.notes);
 }
 
+/** Links read off the text of the cards, board by board: an id says which card only within its board. */
+function guessLinks(cards: readonly WorkboardCard[]): DagEdge[] {
+  return [...new Set(cards.map(({ boardId }) => boardId))].flatMap((boardId) => (
+    inferDeps(cards.filter((card) => card.boardId === boardId))
+      .map(({ from, to }) => ({ from: cardKey(boardId, from), to: cardKey(boardId, to) }))
+  ));
+}
+
 interface RemoteBoardProps {
   active: boolean;
   board: Workboard;
@@ -113,6 +123,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
     if (!rpc) return undefined;
     const can = (method: string) => !gateway?.methods || gateway.methods.has(method);
     return {
+      agents: agents.map(({ id, name }) => ({ id, name: name ?? id })),
       ...(can('workboard.cards.comment') && { comment: async (id: string, body: string) => { await rpc('workboard.cards.comment', { id, body }); refresh(); } }),
       // Through the same guarded change as the task page, so a change made elsewhere meanwhile is not written over
       ...(canAssign && { reassign: async (id: string, agentId: string | null) => {
@@ -122,7 +133,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
         if (why) throw new Error(why);
       } }),
     };
-  }, [gateway, all, refresh, canAssign, change]);
+  }, [gateway, agents, all, refresh, canAssign, change]);
   const query = search.trim().toLowerCase();
   // Names matter to a search only. Without one a new session elsewhere does not lay the graph out again
   const words = query ? list : null;
@@ -139,6 +150,12 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
       return { status, title: WORKBOARD_LANES[status], count: items.length, items };
     });
   }, [shown]);
+
+  // Laid out once the board is read in full, not again for each page of it. Links are looked for
+  // among all tasks: a step can wait for one that is Done and not on show.
+  const drawn = graph && !progress && lanes.length > 0;
+  // The same inference Auto-link writes from, drawn dotted across all tasks, Done included
+  const suggested = useMemo(() => (drawn ? guessLinks(all) : null), [drawn, all]);
 
   const [selection, setSelection] = useState<Pick<WorkboardCard, 'boardId' | 'id'> | null>(null);
   // One moved to Done stays open, though the list no longer shows it
@@ -208,7 +225,8 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
             {query ? 'No matching tasks.' : !showDone && doneCount ? 'All tasks are done.' : 'No tasks on this board.'}
           </p>
         )}
-        {graph && lanes.length > 0 && <div className="board-scroll"><WorkboardDag cards={shown} boardName={typeof boardId === 'string' ? list.names.get(boardId) ?? boardId : 'these boards'} agents={agents} suggested={triage.deps} actions={dagActions} /></div>}
+        {graph && progress && <p className="board-note type-text">The graph shows once all tasks are read.</p>}
+        {suggested && <WorkboardDag cards={shown} all={all} people={list.people} suggested={suggested} onOpen={open} actions={dagActions} />}
         {!graph && !stacked && lanes.length > 1 && <LaneNames lanes={lanes} scroller={scroller} />}
         {!graph && lanes.length > 0 && (
           <div className="board-scroll" key={pageKey} ref={scroller}>

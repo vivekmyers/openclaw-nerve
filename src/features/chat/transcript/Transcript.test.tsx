@@ -7,7 +7,7 @@ import { toolCallText } from '../operations/loadHistory';
 import type { ChatMsg } from '../types';
 import { RunClock } from '../components/RunClock';
 import { forgetCallTimes, noteCallEnded, noteCallStarted } from './callTimes';
-import type { TranscriptEnv } from './env';
+import { ComposeLocked, type TranscriptEnv } from './env';
 import type { TranscriptRun } from './run';
 import { Transcript } from './Transcript';
 
@@ -87,6 +87,30 @@ describe('where every message goes', () => {
     expect(env.onOpenSession).toHaveBeenCalledWith('agent:bo:main');
     expect(screen.getByText('Cron, every 30 minutes')).toBeInTheDocument();
     expect(screen.queryByText(/Hidden instructions/)).toBeNull();
+  });
+
+  it('offers message actions only when this transcript has a composer', () => {
+    show([ask('Hello'), reply('Welcome')]);
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Quote' })).toBeNull();
+  });
+
+  it('keeps one action pair per message and disables it while the composer is locked', () => {
+    const onCompose = vi.fn();
+    render(
+      <ComposeLocked.Provider value={true}>
+        <Transcript messages={[ask('Hello'), reply('Welcome')]} env={{ ...env, onCompose }} />
+      </ComposeLocked.Provider>,
+    );
+    const replies = screen.getAllByRole('button', { name: 'Reply' });
+    const quotes = screen.getAllByRole('button', { name: 'Quote' });
+    expect(replies).toHaveLength(2);
+    expect(quotes).toHaveLength(2);
+    for (const button of [...replies, ...quotes]) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(onCompose).not.toHaveBeenCalled();
   });
 
   it('quotes only the selected message body and otherwise uses that message’s own Markdown', async () => {

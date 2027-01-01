@@ -18,7 +18,7 @@ import { DividerLine } from './DividerLine';
 import { ComposeLocked, useTranscriptEnv } from './env';
 import { handedBy, type Handed } from './handed';
 import { LineRow } from './LineRow';
-import { PausedPlan } from './PlanSteps';
+import { PausedPlan } from './PlanStepsView';
 import { restOnceDrawn } from './rest';
 import { askOf, reportsFailure, rowKey } from './rows';
 import type { TranscriptRun, TranscriptWaits } from './run';

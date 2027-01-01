@@ -22,7 +22,7 @@ import { useMinute } from '@/hooks/useMinute';
 import { useGatewayLacks, useGatewayRouteUnsupported, useGatewayServesMemoryFiles } from '@/lib/gatewayMethods';
 import { isStill } from '@/lib/motion';
 import { dateOfNotes, groupDays, type DayNotes, type NotesDay } from './dailyNotes';
-import { DayStrip } from './DayStrip';
+import { DayStrip } from './DayStripView';
 import { addDays, dateAt, dayWords, mondayOf, WEEKS } from './dayStripModel';
 import { LinesContext, type LinesPage } from './linesContext';
 import { preloadNotesMarkdown } from './loadNotesMarkdown';

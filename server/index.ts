@@ -23,7 +23,7 @@ import { getCallRequestStore } from './lib/call-requests.js';
 import { checkNativePushAtBoot, getNativeDeviceStore } from './lib/native-push/index.js';
 import { resetSharedSampler } from './lib/system-resources/shared-sampler.js';
 import { closeAllSseConnections } from './routes/events.js';
-import { cleanupKanbanPollers, resumeKanbanRuns, startNativeDispatch } from './routes/kanban.js';
+import { cleanupKanbanPollers, resumeKanbanRuns, startKanbanLaunchRetries, startNativeDispatch } from './routes/kanban.js';
 
 // ── Startup banner + validation ──────────────────────────────────────
 
@@ -83,6 +83,7 @@ probeGateway();
 // never rejects.
 void resumeKanbanRuns();
 const dispatchTimer = startNativeDispatch();
+startKanbanLaunchRetries();
 
 // ── HTTPS server (for secure context — microphone access, WSS proxy) ─
 

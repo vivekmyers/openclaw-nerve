@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AgentIdentityProvider } from '@/features/identity/agentIdentity';
 import { KanbanPanel } from './KanbanPanel';
 import { TasksTab } from './TasksTab';
@@ -8,6 +8,8 @@ import { GatewayRequestError } from '@/lib/gatewayRequestError';
 import { LIST_BOARDS, LIST_CARDS, MOVE_CARD, UPDATE_CARD, type WorkboardCard } from './lib/workboard';
 import { TestServer } from './testServer';
 import { makeTask } from './testTasks';
+/** The key Auto-link keeps its per-board switch under (see useTriageDeps). */
+const AUTO_LINK_ENABLED = 'nerve.workboard.triageDeps.enabled';
 
 vi.mock('@/contexts/SessionContext', () => ({
   useSessionContext: () => ({ sessions: [], agentStatus: {}, identityNames: { ops: 'Ada' }, currentSession: 'agent:ops:main' }),
@@ -254,6 +256,131 @@ describe('OpenClaw Workboard', () => {
     expect(field).toHaveFocus();
     expect(field).toHaveValue('Keep this');
     await user.keyboard('{Escape}');
+  });
+
+  describe('as a graph', () => {
+    const showGraph = async () => {
+      const user = userEvent.setup();
+      render(<KanbanPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Show linked cards as a graph' }));
+      return user;
+    };
+
+    it('opens the correct board card on double-click and restores graph focus on close', async () => {
+      cards = [
+        card('same', { title: 'Default root', links: [{ type: 'child', targetCardId: 'leaf' }] }),
+        card('leaf'),
+        card('same', { boardId: 'nerve', title: 'Other root', links: [{ type: 'child', targetCardId: 'leaf' }] }),
+        card('leaf', { boardId: 'nerve', title: 'Other leaf' }),
+      ];
+      const user = await showGraph();
+      const node = screen.getByRole('button', { name: /Other root/ });
+      await user.dblClick(node);
+      expect(screen.getByRole('heading', { name: 'Other root' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Back to tasks' }));
+      expect(node).toHaveFocus();
+    });
+
+    it('draws linked tasks, traces the chain of one, and follows the search and Done', async () => {
+      cards = [
+        card('root', { title: 'Ship the feature', agentId: 'ops', links: [{ type: 'child', targetCardId: 'leaf' }] }),
+        card('leaf', { title: 'Write the tests', status: 'todo', links: [{ type: 'parent', targetCardId: 'root' }] }),
+        card('side', { title: 'Unrelated chore', status: 'todo', links: [{ type: 'blocks', targetCardId: 'old' }] }),
+        card('old', { title: 'Finished chore', status: 'done' }),
+        card('alone'),
+      ];
+      const user = await showGraph();
+      const graph = screen.getByRole('group', { name: 'Task graph' });
+      expect(graph.querySelectorAll('.workboard-dag-edge')).toHaveLength(1);
+      expect(screen.getByText(/2 linked tasks, 2 without links not shown/)).toBeVisible();
+      expect(screen.queryByRole('region')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Show completed' }));
+      expect(screen.getByText(/4 linked tasks, 1 without/)).toBeVisible();
+      const root = screen.getByRole('button', { name: /Ship the feature/ });
+      expect(root).toHaveTextContent('Running · Ada');
+      await user.click(root);
+      expect(root).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: /Unrelated chore/ })).toHaveAttribute('data-dim');
+      expect(screen.getByRole('button', { name: /Write the tests/ })).not.toHaveAttribute('data-dim');
+      await user.type(screen.getByRole('searchbox'), 'chore');
+      expect(screen.queryByRole('button', { name: /Ship the feature/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /Unrelated chore/ })).not.toHaveAttribute('data-dim');
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Show linked cards as a graph' }));
+      expect(screen.getByText('Inspect alone')).toBeVisible();
+    });
+
+    it('with Auto-link off, only draws a link it guessed, and writes nothing', async () => {
+      // Auto-link writes inferred parents onto triage cards; switched off, the graph only draws them
+      localStorage.setItem(`${AUTO_LINK_ENABLED}:default`, 'off');
+      onTestFinished(() => localStorage.removeItem(`${AUTO_LINK_ENABLED}:default`));
+      cards = [card('one', { title: 'Plan: step 1' }), card('two', { title: 'Plan: step 2', status: 'triage' })];
+      gateway.methods.add(MOVE_CARD).add(UPDATE_CARD);
+      gateway.rpc.mockClear();
+      await showGraph();
+      expect(screen.getByRole('group', { name: 'Task graph' }).querySelectorAll('.workboard-dag-edge[data-hint]')).toHaveLength(1);
+      expect(screen.getByText(/1 link guessed from the text dotted/)).toBeVisible();
+      expect(new Set(gateway.rpc.mock.calls.map(([method]) => method))).toEqual(new Set([LIST_BOARDS, LIST_CARDS]));
+    });
+
+    it('says what the lines show, and the chain of a picked task', async () => {
+      cards = [
+        card('root', { title: 'Plan: step 1', links: [{ type: 'child', targetCardId: 'far' }] }),
+        card('leaf', { title: 'Plan: step 2', links: [{ type: 'blocks', targetCardId: 'end' }] }),
+        card('end', { title: 'Ship it' }),
+        card('far', { title: 'Tell the others' }),
+      ];
+      const user = await showGraph();
+      const task = (name: RegExp) => screen.getByRole('button', { name });
+      expect(task(/step 1/)).toHaveAccessibleDescription('Followed by 2 tasks: Tell the others, Plan: step 2 (guessed).');
+      expect(task(/step 2/)).toHaveAccessibleDescription('Waits for 1 task: Plan: step 1 (guessed). Followed by 1 task: Ship it.');
+      expect(task(/Ship it/)).toHaveAccessibleDescription('Waits for 1 task: Plan: step 2.');
+      await user.click(task(/Ship it/));
+      const said = screen.getByText('Chain of Ship it. Waits for 2 tasks: Plan: step 2, Plan: step 1 (guessed).');
+      expect(said).toHaveAttribute('role', 'status');
+      await user.click(task(/Ship it/));
+      expect(said).toBeEmptyDOMElement();
+    });
+
+    it('keeps cards of one id on two boards apart, in their links, text and trace', async () => {
+      cards = [
+        card('a', { title: 'Inbox start', links: [{ type: 'blocks', targetCardId: 'b' }] }),
+        card('b', { title: 'Inbox end' }),
+        card('a', { boardId: 'nerve', title: 'Release: step 1' }),
+        card('b', { boardId: 'nerve', title: 'Release: step 2' }),
+        card('c', { boardId: 'nerve', title: 'Release notes' }),
+      ];
+      const user = await showGraph();
+      expect(screen.getByText(/4 linked tasks, 1 without links not shown, 1 link guessed/)).toBeVisible();
+      const task = (name: string) => screen.getByRole('button', { name: new RegExp(name) });
+      expect(task('Inbox end')).toHaveAccessibleDescription('Waits for 1 task: Inbox start.');
+      expect(task('Release: step 2')).toHaveAccessibleDescription('Waits for 1 task: Release: step 1 (guessed).');
+      await user.click(task('Inbox start'));
+      expect(task('Inbox start')).toHaveAttribute('aria-pressed', 'true');
+      expect(task('Inbox end')).not.toHaveAttribute('data-dim');
+      expect(task('Release: step 1')).toHaveAttribute('aria-pressed', 'false');
+      expect(task('Release: step 1')).toHaveAttribute('data-dim');
+      expect(task('Release: step 2')).toHaveAttribute('data-dim');
+    });
+
+    it('grows with the text size, lines and all', async () => {
+      cards = [card('one', { links: [{ type: 'blocks', targetCardId: 'two' }] }), card('two')];
+      await showGraph();
+      const { style } = screen.getByRole('button', { name: /Inspect one/ });
+      for (const side of ['left', 'top', 'width', 'height'] as const) expect(style[side]).toMatch(/^calc\(\d+ \* var\(--u\)\)$/);
+      const canvas = document.querySelector<HTMLElement>('.workboard-dag-canvas')!;
+      const [, , width, height] = canvas.querySelector('svg')!.getAttribute('viewBox')!.split(' ');
+      expect(canvas.style.width).toBe(`calc(${width} * var(--u))`);
+      expect(canvas.style.height).toBe(`calc(${height} * var(--u))`);
+    });
+
+    it('waits for the last page, and says so on a board without links', async () => {
+      const { resolve } = holdLastPage(card('first'));
+      await showGraph();
+      expect(screen.getByText('The graph shows once all tasks are read.')).toBeVisible();
+      await act(async () => resolve({ cards: [card('last')] }));
+      expect(await screen.findByText(/No linked tasks here/)).toBeVisible();
+    });
   });
 
   describe('with a gateway that takes changes', () => {

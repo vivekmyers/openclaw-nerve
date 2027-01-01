@@ -18,7 +18,9 @@ import { WorkboardDag, type DagActions } from './WorkboardDag';
 import { taskRequests } from './lib/taskRequests';
 import { WorkboardView } from './WorkboardView';
 import { localDagCards } from './lib/localDag';
+import { cardKey } from './lib/workboardDag';
 import { useLocalAutoLink } from './hooks/useLocalAutoLink';
+import { People } from './lib/people';
 import { NO_FILTERS, type KanbanFilters } from './hooks/useKanban';
 import { useProposals } from './hooks/useProposals';
 import { useTaskBoard } from './hooks/useTaskBoard';
@@ -180,18 +182,21 @@ function NerveBoard({
   }, []);
   const dagCards = useMemo(() => (graph ? localDagCards(rows) : []), [graph, rows]);
   const autoLink = useLocalAutoLink(rows, board.updateTask);
-  const { updateTask, fetchTasks: refetch } = board;
+  // The graph names cards by board and id; inferred prerequisites are drawn dotted until written
+  const dagSuggested = useMemo(() => autoLink.deps.map(({ from, to }) => ({ from: cardKey('nerve', from), to: cardKey('nerve', to) })), [autoLink.deps]);
+  const graphPeople = useMemo(() => new People(agents), [agents]);
+  const { updateTask } = board;
   const dagActions = useMemo<DagActions>(() => ({
+    agents: agents.map(({ id, name }) => ({ id, name: name ?? id })),
     reassign: async (id, agentId) => {
       const task = await taskRequests.read(id);
       await updateTask(id, { version: task.version, assignee: agentId ? 'agent:' + agentId : null });
     },
     comment: async (id, note) => {
       const task = await taskRequests.read(id);
-      await taskRequests.update(id, { version: task.version, feedback: [...(task.feedback ?? []), { at: Date.now(), by: 'operator', note }] });
-      await refetch({ silent: true });
+      await updateTask(id, { version: task.version, feedback: [...(task.feedback ?? []), { at: Date.now(), by: 'operator', note }] });
     },
-  }), [updateTask, refetch]);
+  }), [agents, updateTask]);
   const nothingMatches = ready && !loading && rows.length === 0 && filtered && !creating;
 
   return (
@@ -235,7 +240,7 @@ function NerveBoard({
           <PanelLead title="No task matches" note="Nothing fits the search or the priority you set." action={<Button size="row" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>} />
         </div>
       )}
-      {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} boardName="Nerve" suggested={autoLink.deps} agents={agents.map(({ id, name }) => ({ id, name: name ?? id }))} actions={dagActions} onOpen={(id) => setSelection({ id, reveal: true })} /></div>}
+      {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} all={dagCards} people={graphPeople} suggested={dagSuggested} onOpen={(card) => setSelection({ id: card.id, reveal: true })} actions={dagActions} /></div>}
       {ready && !graph && !nothingMatches && (
         <KanbanBoard
           board={board}

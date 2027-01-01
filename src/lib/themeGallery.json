@@ -57,10 +57,122 @@
   },
   {
     "id": "rose-pine-dawn",
-    "name": "Rosé Pine Dawn",
+    "name": "Ros\u00e9 Pine Dawn",
     "type": "light",
     "background": "#FAF4ED",
     "foreground": "#575279",
     "accent": "#286983"
+  },
+  {
+    "id": "nord",
+    "name": "Nord",
+    "type": "dark",
+    "background": "#2E3440",
+    "foreground": "#ECEFF4",
+    "accent": "#88C0D0"
+  },
+  {
+    "id": "dracula",
+    "name": "Dracula",
+    "type": "dark",
+    "background": "#282A36",
+    "foreground": "#F8F8F2",
+    "accent": "#BD93F9"
+  },
+  {
+    "id": "gruvbox-dark",
+    "name": "Gruvbox Dark",
+    "type": "dark",
+    "background": "#282828",
+    "foreground": "#EBDBB2",
+    "accent": "#FABD2F"
+  },
+  {
+    "id": "solarized-light",
+    "name": "Solarized Light",
+    "type": "light",
+    "background": "#FDF6E3",
+    "foreground": "#40555C",
+    "accent": "#126498"
+  },
+  {
+    "id": "github-light",
+    "name": "GitHub Light",
+    "type": "light",
+    "background": "#FFFFFF",
+    "foreground": "#24292F",
+    "accent": "#0969DA"
+  },
+  {
+    "id": "gruvbox-light",
+    "name": "Gruvbox Light",
+    "type": "light",
+    "background": "#FBF1C7",
+    "foreground": "#3C3836",
+    "accent": "#076678"
+  },
+  {
+    "id": "amber-minimal-light",
+    "name": "Amber Minimal Light",
+    "type": "light",
+    "background": "#FFFFFF",
+    "foreground": "#262626",
+    "accent": "#F59E0B"
+  },
+  {
+    "id": "amber-minimal-dark",
+    "name": "Amber Minimal Dark",
+    "type": "dark",
+    "background": "#171717",
+    "foreground": "#E5E5E5",
+    "accent": "#F59E0B"
+  },
+  {
+    "id": "midnight-bloom-light",
+    "name": "Midnight Bloom Light",
+    "type": "light",
+    "background": "#F9F9F9",
+    "foreground": "#333333",
+    "accent": "#6C5CE7"
+  },
+  {
+    "id": "midnight-bloom-dark",
+    "name": "Midnight Bloom Dark",
+    "type": "dark",
+    "background": "#1A1D23",
+    "foreground": "#E5E5E5",
+    "accent": "#6C5CE7"
+  },
+  {
+    "id": "claude-light",
+    "name": "Claude Light",
+    "type": "light",
+    "background": "#FAF9F5",
+    "foreground": "#3D3929",
+    "accent": "#C96442"
+  },
+  {
+    "id": "claude-dark",
+    "name": "Claude Dark",
+    "type": "dark",
+    "background": "#262624",
+    "foreground": "#C3C0B6",
+    "accent": "#D97757"
+  },
+  {
+    "id": "claw-dark",
+    "name": "Claw Dark",
+    "type": "dark",
+    "background": "#12141A",
+    "foreground": "#E8E6E3",
+    "accent": "#F0453A"
+  },
+  {
+    "id": "claw-light",
+    "name": "Claw Light",
+    "type": "light",
+    "background": "#FBF8F6",
+    "foreground": "#241F1E",
+    "accent": "#C8372D"
   }
 ]

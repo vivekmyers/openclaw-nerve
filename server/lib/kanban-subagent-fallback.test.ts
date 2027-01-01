@@ -62,37 +62,6 @@ describe('launchKanbanFallbackSubagentViaRpc', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it.each(['exact', 'missing', 'wrong-key', 'wrong-parent', 'wrong-label', 'active', 'used', 'killed'])(
-    'reconciles a lost create reply against only the exact unused child: %s', async variant => {
-      const failure = new gatewayRpc.GatewayRpcTransportError('create timeout');
-      vi.spyOn(gatewayRpc, 'gatewayRpcCall').mockImplementation(async (method, params) => {
-        calls.push({ method, params });
-        if (method === 'sessions.create') throw failure;
-        if (method === 'sessions.describe') return {
-          session: variant === 'missing' ? null : {
-            key: variant === 'wrong-key' ? 'other' : params.key,
-            sessionId: 'physical',
-            label: variant === 'wrong-label' ? 'other' : 'test',
-            parentSessionKey: variant === 'wrong-parent' ? 'other' : 'agent:reviewer:main',
-            activeRunIds: variant === 'active' ? ['other'] : [],
-            hasMessages: variant === 'used',
-            status: variant === 'killed' ? 'killed' : undefined,
-          },
-        };
-        return { runId: 'accepted' };
-      });
-      const launch = launchKanbanFallbackSubagentViaRpc({
-        label: 'test', task: 'Execute', parentSessionKey: 'agent:reviewer:main',
-      });
-      if (variant === 'exact') await expect(launch).resolves.toMatchObject({ runId: 'accepted' });
-      else await expect(launch).rejects.toBe(failure);
-      expect(calls.map(call => call.method)).toEqual([
-        'sessions.create', 'sessions.describe', ...(variant === 'exact' ? ['sessions.send'] : []),
-      ]);
-      expect(calls.slice(1).every(call => call.params.key === calls[0].params.key)).toBe(true);
-    },
-  );
-
   it('surfaces sessions.create failures from the gateway', async () => {
     vi.spyOn(gatewayRpc, 'gatewayRpcCall').mockImplementation(async (method, params) => {
       calls.push({ method, params });
@@ -154,7 +123,7 @@ describe('launchKanbanFallbackSubagentViaRpc', () => {
         };
       }
       if (method === 'sessions.send') {
-        throw new Error('send failed');
+        throw new gatewayRpc.GatewayRpcResponseError('send failed: timeout not allowed');
       }
       if (method === 'sessions.delete') {
         return { ok: true };
@@ -172,6 +141,7 @@ describe('launchKanbanFallbackSubagentViaRpc', () => {
     const deleteCall = calls.find((c) => c.method === 'sessions.delete');
 
     expect(createCall).toBeDefined();
+    expect(calls.map(call => call.method)).toEqual(['sessions.create', 'sessions.send', 'chat.abort', 'sessions.delete']);
     expect(deleteCall?.params).toEqual({
       key: createCall?.params.key,
       deleteTranscript: true,
@@ -179,36 +149,75 @@ describe('launchKanbanFallbackSubagentViaRpc', () => {
   });
 
   it.each([
-    ['an RPC timeout', new Error('RPC timeout after 30000ms')],
-    ['a dropped socket', new Error('Gateway connection closed')],
-    ['a transport error', new gatewayRpc.GatewayRpcTransportError('socket hang up')],
-  ])('keeps the child linked for polling after %s without replay or cleanup', async (_label, sendError) => {
-    let durable: { childSessionKey: string; runId: string } | undefined;
+    ['an RPC timeout', new gatewayRpc.GatewayRpcTransportError('Gateway RPC timeout after 10000ms calling sessions.send')],
+    ['a dropped socket', new gatewayRpc.GatewayRpcTransportError('Gateway connection closed')],
+    ['shutdown after writing', new gatewayRpc.GatewayRpcClosedError('Gateway RPC closed')],
+  ])('keeps the exact child linked without aborting or resending after %s', async (_label, sendError) => {
     vi.spyOn(gatewayRpc, 'gatewayRpcCall').mockImplementation(async (method, params) => {
       calls.push({ method, params });
-      if (method === 'sessions.create') return { key: params.key };
-      if (method === 'sessions.send') {
-        expect(durable).toEqual({ childSessionKey: params.key, runId: params.idempotencyKey });
-        throw sendError;
-      }
-      return {};
+      if (method === 'sessions.create') return { ok: true, key: String(params.key) };
+      if (method === 'sessions.send') throw sendError;
+      return { ok: true };
     });
-    const result = await launchKanbanFallbackSubagentViaRpc({
+
+    const launch = await launchKanbanFallbackSubagentViaRpc({
       label: 'test-kanban-run',
       task: 'Execute kanban task',
       parentSessionKey: 'agent:reviewer:main',
-      beforeSend: async ids => { durable = ids; return true; },
     });
-    expect(result).toMatchObject(durable!);
+
     expect(calls.map(call => call.method)).toEqual(['sessions.create', 'sessions.send']);
+    expect(launch).toMatchObject({
+      childSessionKey: calls[0].params.key,
+      runId: calls[1].params.idempotencyKey,
+      launchUnconfirmed: true,
+    });
   });
 
-  it('does not send if the run ended during create', async () => {
+  it.each(['callback', 'shutdown'])('deletes only the created child on pre-send refusal: %s', async (stage) => {
+    const refusal = stage === 'callback'
+      ? new gatewayRpc.GatewayRpcTransportError('cancelled')
+      : new gatewayRpc.GatewayRpcNotSentError('shutting down');
+    vi.spyOn(gatewayRpc, 'gatewayRpcCall').mockImplementation(async (method, params) => {
+      calls.push({ method, params });
+      if (method === 'sessions.create') return { key: params.key, sessionId: 'physical-child' };
+      if (method === 'sessions.send') throw refusal;
+      return {};
+    });
     await expect(launchKanbanFallbackSubagentViaRpc({
-      label: 'test-kanban-run', task: 'Execute', parentSessionKey: 'agent:reviewer:main',
-      beforeSend: async () => false,
-    })).rejects.toThrow('ended');
-    expect(calls.map(call => call.method)).toEqual(['sessions.create']);
+      label: 'test-kanban-run', task: 'Execute kanban task', parentSessionKey: 'agent:reviewer:main',
+      beforeSend: async () => {
+        if (stage === 'callback') throw refusal;
+      },
+    })).rejects.toBe(refusal);
+    expect(calls.map(call => call.method)).toEqual(stage === 'callback'
+      ? ['sessions.create', 'sessions.delete']
+      : ['sessions.create', 'sessions.send', 'sessions.delete']);
+    expect(calls.at(-1)?.params).toMatchObject({ key: calls[0].params.key, expectedSessionId: 'physical-child' });
+  });
+
+  it.each([true, false])('only sends after a create timeout if the exact child is found (%s)', async (found) => {
+    const params = {
+      label: 'test-kanban-run', task: 'Execute kanban task', parentSessionKey: 'agent:reviewer:main',
+    };
+    vi.spyOn(gatewayRpc, 'gatewayRpcCall').mockImplementation(async (method, args) => {
+      calls.push({ method, params: args });
+      if (method === 'sessions.create') throw new gatewayRpc.GatewayRpcTransportError('Gateway RPC timeout after 10000ms calling sessions.create');
+      if (method === 'sessions.list') return { sessions: [
+        { key: 'agent:reviewer:subagent:unrelated', label: params.label },
+        ...(found ? [{ key: calls[0].params.key, label: params.label }] : []),
+      ] };
+      return { runId: 'run-confirmed' };
+    });
+
+    const launch = launchKanbanFallbackSubagentViaRpc(params);
+    if (found) {
+      await expect(launch).resolves.toMatchObject({ runId: 'run-confirmed' });
+      expect(calls.at(-1)?.params.key).toBe(calls[0].params.key);
+    } else {
+      await expect(launch).rejects.toThrow('No task message was sent');
+    }
+    expect(calls.map(call => call.method)).toEqual(['sessions.create', 'sessions.list', ...(found ? ['sessions.send'] : [])]);
   });
 
   it('allows slow launch acknowledgements beyond the default ten seconds', async () => {

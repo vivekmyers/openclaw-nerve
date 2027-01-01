@@ -1,19 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { WorkboardCard } from './lib/workboard';
-import { dagSize, layoutDag, lineage, type DagEdge } from './lib/workboardDag';
-
-type Agents = readonly { id: string; name: string }[];
+import { useEffect, useId, useMemo, useState } from 'react';
+import type { People } from './lib/people';
+import { WORKBOARD_LANES, type WorkboardCard } from './lib/workboard';
+import { cardKey, chain, dagSize, keyedCards, layoutDag, type DagCard, type DagEdge } from './lib/workboardDag';
 
 const pad = 12;
+const u = (pixels: number) => `calc(${pixels} * var(--u))`;
 
 /** What can be done to a card straight from the graph. Each returns once the change is saved. */
 export interface DagActions {
   comment?: (id: string, body: string) => Promise<void>;
   reassign?: (id: string, agentId: string | null) => Promise<void>;
+  /** Who a card can be handed to. */
+  agents?: readonly { id: string; name: string }[];
 }
 
 /** Comment on the selected card or hand it to another agent, next to the card itself. */
-function DagPanel({ card, agents, actions, left, top, onOpen, onClose }: { card: WorkboardCard; agents: Agents; actions: DagActions; left: number; top: number; onOpen?: (id: string) => void; onClose: () => void }) {
+function DagPanel({ card, actions, left, top, onOpen, onClose }: { card: WorkboardCard; actions: DagActions; left: number; top: number; onOpen?: () => void; onClose: () => void }) {
+  const agents = actions.agents ?? [];
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
@@ -23,7 +26,7 @@ function DagPanel({ card, agents, actions, left, top, onOpen, onClose }: { card:
     try { await work(); setSaid(what); } catch (error) { setSaid('Not saved. ' + (error instanceof Error ? error.message : String(error))); } finally { setBusy(false); }
   };
   const known = !card.agentId || agents.some((agent) => agent.id === card.agentId);
-  return <div className="workboard-dag-panel" role="dialog" aria-label={'Act on ' + card.title} style={{ left, top }} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+  return <div className="workboard-dag-panel" role="dialog" aria-label={'Act on ' + card.title} style={{ left: u(left), top: u(top) }} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
     <div className="workboard-dag-panel-head type-small"><span className="workboard-dag-panel-title">{card.title}</span><button type="button" className="workboard-dag-panel-x" aria-label="Close" onClick={onClose}>×</button></div>
     {actions.reassign && <label className="workboard-dag-panel-row type-small">Agent
       <select disabled={busy} value={card.agentId ?? ''} onChange={(event) => { const next = event.target.value || null; void run(next ? 'Assigned to ' + (agents.find((a) => a.id === next)?.name ?? next) : 'Unassigned', () => actions.reassign!(card.id, next)); }}>
@@ -35,7 +38,7 @@ function DagPanel({ card, agents, actions, left, top, onOpen, onClose }: { card:
     {actions.comment && <form className="workboard-dag-panel-form" onSubmit={(event) => { event.preventDefault(); const text = body.trim(); if (text) void run('Comment added', async () => { await actions.comment!(card.id, text); setBody(''); }); }}>
       <textarea className="type-small" rows={3} placeholder="Comment" aria-label="Comment" value={body} disabled={busy} onChange={(event) => setBody(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit(); }} />
       <div className="workboard-dag-panel-row">
-        {onOpen && <button type="button" className="workboard-dag-panel-link type-small" onClick={() => onOpen(card.id)}>Open</button>}
+        {onOpen && <button type="button" className="workboard-dag-panel-link type-small" onClick={onOpen}>Open</button>}
         <button type="submit" className="workboard-dag-panel-send type-small" disabled={busy || !body.trim()}>Comment</button>
       </div>
     </form>}
@@ -43,9 +46,6 @@ function DagPanel({ card, agents, actions, left, top, onOpen, onClose }: { card:
   </div>;
 }
 
-function statusWord(status: string) {
-  return status === 'todo' ? 'To do' : status[0].toUpperCase() + status.slice(1);
-}
 
 /** Leave the source box and enter the target box on the sides that face each other. */
 function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
@@ -63,67 +63,158 @@ function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
   return `M ${x1} ${ay} C ${x1 + bend} ${ay}, ${x2 - bend} ${by}, ${x2} ${by}`;
 }
 
+function showFullTitle(node: HTMLButtonElement) {
+  const title = node.querySelector<HTMLElement>('.workboard-dag-title');
+  // The DOM library predates the source option for implicit CSS anchoring.
+  const preview = node.querySelector<HTMLElement & { showPopover(options: { source: HTMLElement }): void }>('.workboard-dag-title-preview');
+  if (title && title.scrollHeight > title.clientHeight) preview?.showPopover?.({ source: node });
+}
+
+function hideFullTitle(node: HTMLButtonElement) {
+  node.querySelector<HTMLElement>('.workboard-dag-title-preview')?.hidePopover?.();
+}
+
+interface WorkboardDagProps {
+  cards: readonly WorkboardCard[];
+  /** With the ones that are not on show. A link can lead to one of those. */
+  all: readonly WorkboardCard[];
+  people: People;
+  onOpen?: (card: WorkboardCard, button: HTMLButtonElement) => void;
+  /** Links read off the text of the cards, between card keys. Only drawn. */
+  suggested: readonly DagEdge[];
+  /** Show open cards without links too, packed after the linked groups. */
+  loose?: boolean;
+  /** Comment on or reassign the selected card from the graph. */
+  actions?: DagActions;
+}
+
+type DrawnLink = DagEdge & { hint?: boolean };
+
+const words = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+const named = ({ title }: WorkboardCard, guessed?: boolean) => (guessed ? `${title} (guessed)` : title);
+
+/** What the lines to and from a card show, for who does not see them. */
+function sentences(up: readonly string[], down: readonly string[]) {
+  return [
+    up.length > 0 && `Waits for ${words(up.length, 'task')}: ${up.join(', ')}.`,
+    down.length > 0 && `Followed by ${words(down.length, 'task')}: ${down.join(', ')}.`,
+  ].filter(Boolean).join(' ');
+}
+
 /** Linked Workboard cards as a top-down dependency graph, laid out automatically. */
-export function WorkboardDag({ cards, boardName, agents, suggested = [], onOpen, loose = false, actions }: { actions?: DagActions; cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
-  const layout = useMemo(() => layoutDag(cards, dagSize, suggested, { loose }), [cards, suggested, loose]);
-  const [focus, setFocus] = useState<string>();
-  const lit = useMemo(() => (focus ? lineage(focus, [...layout.edges, ...layout.suggested]) : undefined), [focus, layout.edges, layout.suggested]);
+export function WorkboardDag({ cards, all, people, suggested, onOpen, loose = false, actions }: WorkboardDagProps) {
+  // Cards change all the time on a busy board. They are laid out again only when a card or a link came or went
+  const shape = useMemo(() => JSON.stringify([keyedCards(cards, all), suggested]), [cards, all, suggested]);
+  const layout = useMemo(() => {
+    const [linked, extra] = JSON.parse(shape) as [DagCard[], DagEdge[]];
+    return layoutDag(linked, dagSize, extra, { loose });
+  }, [shape, loose]);
+  const byId = useMemo(() => new Map(cards.map((card) => [cardKey(card.boardId, card.id), card])), [cards]);
   const at = useMemo(() => new Map(layout.nodes.map((node) => [node.card.id, node])), [layout.nodes]);
-  const owner = (id: string | null | undefined) => (id ? agents.find((agent) => agent.id === id)?.name ?? id : 'Unassigned');
+  const [picked, setFocus] = useState<string>();
+  // A picked card can leave the graph, by a search or on the gateway
+  const focus = picked !== undefined && at.has(picked) ? picked : undefined;
+  const links = useMemo<DrawnLink[]>(() => [...layout.edges, ...layout.suggested.map((edge) => ({ ...edge, hint: true }))], [layout.edges, layout.suggested]);
+  const traced = useMemo(() => {
+    if (!focus) return undefined;
+    const up = chain(focus, links, 'up'), down = chain(focus, links, 'down');
+    // Without the guessed links, some of the chain may not hang together
+    const sure = new Set([...chain(focus, layout.edges, 'up'), ...chain(focus, layout.edges, 'down')]);
+    return { up, down, sure, lit: new Set([focus, ...up, ...down]) };
+  }, [focus, links, layout.edges]);
+  const lit = traced?.lit;
+  // The lines are not read out. This says for each card what they show
+  const spoken = useMemo(() => {
+    const sides = new Map(layout.nodes.map(({ card: { id } }) => [id, { up: [] as string[], down: [] as string[] }]));
+    for (const { from, to, hint } of links) {
+      sides.get(to)!.up.push(named(byId.get(from)!, hint));
+      sides.get(from)!.down.push(named(byId.get(to)!, hint));
+    }
+    return new Map([...sides].map(([id, { up, down }]) => [id, sentences(up, down)]));
+  }, [layout.nodes, links, byId]);
+  // The side panel stays mounted behind the full board, with a graph of its own
+  const name = useId().replace(/\W/g, '');
+  const arrow = `workboard-arrow-${name}`;
 
   if (!layout.nodes.length) {
-    return <p className="workboard-note type-small text-muted-foreground">{loose ? `No open tasks on ${boardName}.` : `No linked cards on ${boardName}. Parent, child and blocking links show up here.`}</p>;
+    return <p role="status" className="board-note type-text">{loose ? 'No open tasks here.' : 'No linked tasks here. Parent, child and blocking links show up as a graph.'}</p>;
   }
+  const tell = (ids: readonly string[]) => ids.map((id) => named(byId.get(id)!, !traced?.sure.has(id)));
   const width = layout.width + pad * 2;
   const height = layout.height + pad * 2;
   return <>
-    <p className="workboard-note type-small text-muted-foreground">
-      {loose ? `${layout.nodes.length} cards, ${new Set([...layout.edges, ...layout.suggested].flatMap((e) => [e.from, e.to])).size} linked` : `${layout.nodes.length} linked cards`}{layout.unlinked.length ? `, ${layout.unlinked.length} ${loose ? 'done' : 'without links'} not shown` : ''}{layout.suggested.length ? `, ${layout.suggested.length} inferred links dashed` : ''}{layout.dropped.length ? `, ${layout.dropped.length} circular links left out` : ''}. Select a card to trace its chain.
+    <p className="workboard-dag-caption type-small">
+      {loose ? words(layout.nodes.length, 'open task') : words(layout.nodes.length, 'linked task')}{layout.unlinked.length > 0 && `, ${layout.unlinked.length} ${loose ? 'done' : 'without links'} not shown`}
+      {layout.suggested.length > 0 && `, ${words(layout.suggested.length, 'link')} guessed from the text dotted`}
+      {layout.dropped.length > 0 && `, ${words(layout.dropped.length, 'circular link')} left out`}. Pick a task to trace its chain.
     </p>
-    <div className="workboard-dag" role="group" aria-label={'Card graph for ' + boardName} onKeyDown={(event) => { if (event.key === 'Escape') setFocus(undefined); }}>
-      <div className="workboard-dag-canvas" style={{ width, height }}>
-        <svg className="workboard-dag-edges" width={width} height={height} aria-hidden="true">
+    <p role="status" className="sr-only">
+      {traced && `Chain of ${byId.get(focus!)!.title}. ${sentences(tell(traced.up), tell(traced.down))}`}
+    </p>
+    <div className="workboard-dag" role="group" aria-label="Task graph" onKeyDown={(event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (focus) {
+        // Used up here, so it does not also stop a reply in the chat
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      event.currentTarget.querySelectorAll<HTMLElement>('.workboard-dag-title-preview').forEach((preview) => preview.hidePopover?.());
+      setFocus(undefined);
+    }}>
+      <div className="workboard-dag-canvas" style={{ width: u(width), height: u(height) }}>
+        <svg className="workboard-dag-edges" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
           <defs>
-            <marker id="workboard-dag-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M 0 0 L 8 4 L 0 8 z" fill="context-stroke" />
             </marker>
           </defs>
-          {[...layout.edges, ...layout.suggested.map((edge) => ({ ...edge, hint: true }))].map((edge: DagEdge & { hint?: boolean }) => {
+          {links.map((edge) => {
             const from = at.get(edge.from)!;
             const to = at.get(edge.to)!;
             const on = lit ? lit.has(edge.from) && lit.has(edge.to) : undefined;
             return <path
               key={(edge.hint ? '~' : '') + edge.from + '>' + edge.to}
               className="workboard-dag-edge"
-              data-running={from.card.status === 'running' || to.card.status === 'running' ? '' : undefined}
+              data-running={byId.get(edge.from)?.status === 'running' || byId.get(edge.to)?.status === 'running' ? '' : undefined}
               data-dim={on === false ? '' : undefined}
               data-lit={on ? '' : undefined}
               data-hint={edge.hint ? '' : undefined}
-              markerEnd="url(#workboard-dag-arrow)"
+              markerEnd={`url(#${arrow})`}
               d={edgePath(from, to)}
             />;
           })}
         </svg>
-        {layout.nodes.map((node) => <button
-          key={node.card.id}
-          type="button"
-          className="workboard-dag-node"
-          data-status={node.card.status}
-          data-dim={lit && !lit.has(node.card.id) ? '' : undefined}
-          aria-pressed={focus === node.card.id}
-          title={node.card.title}
-          style={{ left: pad + node.x, top: pad + node.y, width: dagSize.nodeWidth, height: dagSize.nodeHeight }}
-          onClick={() => setFocus((current) => (current === node.card.id ? undefined : node.card.id))}
-          onDoubleClick={onOpen && (() => onOpen(node.card.id))}
-        >
-          <span className="workboard-dag-title type-small">{node.card.title}</span>
-          <span className="workboard-dag-meta type-small"><span className="workboard-dag-dot" aria-hidden="true" />{statusWord(node.card.status)} · {owner(node.card.agentId)}</span>
-        </button>)}
-        {actions && focus && at.get(focus) && (() => {
+        {layout.nodes.map(({ x, y, card: { id } }, index) => {
+          const card = byId.get(id)!;
+          const about = `workboard-links-${name}-${index}`;
+          return <button
+            key={id}
+            type="button"
+            className="workboard-dag-node type-small"
+            data-status={card.status}
+            data-dim={lit && !lit.has(id) ? '' : undefined}
+            aria-pressed={focus === id}
+            aria-describedby={about}
+            style={{ left: u(pad + x), top: u(pad + y), width: u(dagSize.nodeWidth), height: u(dagSize.nodeHeight) }}
+            onClick={() => setFocus(focus === id ? undefined : id)}
+            onDoubleClick={onOpen && ((event) => onOpen(card, event.currentTarget))}
+            onMouseEnter={(event) => showFullTitle(event.currentTarget)}
+            onMouseLeave={(event) => { if (!event.currentTarget.matches(':focus-visible')) hideFullTitle(event.currentTarget); }}
+            onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) showFullTitle(event.currentTarget); }}
+            onBlur={(event) => { if (!event.currentTarget.matches(':hover')) hideFullTitle(event.currentTarget); }}
+          >
+            <span className="workboard-dag-title">{card.title}</span>
+            <span className="workboard-dag-meta"><span className="workboard-dag-dot" aria-hidden="true" />{WORKBOARD_LANES[card.status]} · {card.agentId ? people.agent(card.agentId).name : 'Unassigned'}</span>
+            <span className="workboard-dag-title-preview type-small" popover="manual" aria-hidden="true">{card.title}</span>
+            <span id={about} hidden>{spoken.get(id)}</span>
+          </button>;
+        })}
+        {actions && focus && at.get(focus) && byId.get(focus) && (() => {
           const node = at.get(focus)!;
-          const panelWidth = 260;
-          const left = Math.max(0, Math.min(pad + node.x, width - panelWidth));
-          return <DagPanel card={node.card} agents={agents} actions={actions} onOpen={onOpen} onClose={() => setFocus(undefined)} left={left} top={pad + node.y + dagSize.nodeHeight + 6} />;
+          const card = byId.get(focus)!;
+          const left = Math.max(0, Math.min(pad + node.x, width - 260));
+          return <DagPanel card={card} actions={actions} left={left} top={pad + node.y + dagSize.nodeHeight + 6} onClose={() => setFocus(undefined)}
+            onOpen={onOpen && (() => { const button = document.querySelector<HTMLButtonElement>('.workboard-dag-node[aria-pressed="true"]'); if (button) onOpen(card, button); })} />;
         })()}
       </div>
     </div>

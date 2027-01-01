@@ -1,4 +1,4 @@
-import type { WorkboardCard } from './workboard';
+import { withParents, type WorkboardCard } from './workboard';
 import { dagEdges, type DagEdge } from './workboardDag';
 
 /** A dependency read off card text, from the card that must finish first to the one that waits. */
@@ -60,7 +60,7 @@ export function inferDeps(cards: readonly WorkboardCard[]): InferredDep[] {
 
 function inferOnBoard(cards: readonly WorkboardCard[]): InferredDep[] {
   const out: InferredDep[] = [];
-  const seen = new Set(dagEdges(cards).map((e) => e.from + '\n' + e.to));
+  const seen = new Set(dagEdges(cards.map(withParents)).map((e) => e.from + '\n' + e.to));
   const add = (from: string, to: string, reason: InferredDep['reason']) => {
     if (from === to) return;
     const key = from + '\n' + to;
