@@ -30,6 +30,8 @@ const baseEnv: PushEnvironment = {
 describe('detectPushSupport', () => {
   it('is supported when every capability exists', () => {
     expect(detectPushSupport(baseEnv)).toEqual({ kind: 'supported' });
+    expect(detectPushSupport({ ...baseEnv, isEmbedded: false })).toEqual({ kind: 'supported' });
+    expect(detectPushSupport({ ...baseEnv, isEmbedded: true })).toEqual({ kind: 'unsupported', reason: 'embedded' });
   });
 
   it('reports the missing capability', () => {

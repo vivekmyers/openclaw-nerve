@@ -19,6 +19,8 @@ function unsupportedCopy(reason: PushUnsupportedReason | undefined): string {
   switch (reason) {
     case 'dev-build':
       return 'Notifications work in the production build and in the installed app.';
+    case 'embedded':
+      return 'Notifications can’t be turned on while Nerve is shown inside another page. Open Nerve in its own tab to set them up.';
     case 'insecure-context':
       return 'Notifications need a secure connection to Nerve (HTTPS).';
     default:

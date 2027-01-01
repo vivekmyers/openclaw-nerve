@@ -16,7 +16,8 @@ export type PushUnsupportedReason =
   | 'insecure-context'
   | 'no-service-worker'
   | 'no-push-manager'
-  | 'no-notifications';
+  | 'no-notifications'
+  | 'embedded';
 
 export type PushSupport =
   | { kind: 'supported' }
@@ -31,6 +32,20 @@ export interface PushEnvironment {
   hasNotification: boolean;
   isIos: boolean;
   isStandalone: boolean;
+  /** Running inside a cross-origin frame (e.g. the OpenClaw Control UI Nerve page). */
+  isEmbedded?: boolean;
+}
+
+/** True when this window sits in a frame whose top document is another origin. */
+export function isCrossOriginFramed(win: Window | undefined = typeof window === 'undefined' ? undefined : window): boolean {
+  if (!win) return false;
+  try {
+    if (win.top === win.self) return false;
+    void win.top?.location.href;
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /** Read the capabilities that decide whether push can work here. */
@@ -45,6 +60,7 @@ export function getPushEnvironment(): PushEnvironment {
     hasNotification: !!win && 'Notification' in win,
     isIos: !!nav && isIosDevice(nav.userAgent, nav.maxTouchPoints ?? 0),
     isStandalone: !!win && isStandaloneDisplay(win),
+    isEmbedded: isCrossOriginFramed(win),
   };
 }
 
@@ -55,6 +71,9 @@ export function getPushEnvironment(): PushEnvironment {
  */
 export function detectPushSupport(env: PushEnvironment = getPushEnvironment()): PushSupport {
   if (!env.isProd) return { kind: 'unsupported', reason: 'dev-build' };
+  // Browsers refuse notification permission to cross-origin frames, so a
+  // framed Nerve must be opened in its own tab to turn push on.
+  if (env.isEmbedded) return { kind: 'unsupported', reason: 'embedded' };
   if (env.isIos && !env.isStandalone) return { kind: 'ios-needs-install' };
   if (!env.isSecureContext) return { kind: 'unsupported', reason: 'insecure-context' };
   if (!env.hasServiceWorker) return { kind: 'unsupported', reason: 'no-service-worker' };
