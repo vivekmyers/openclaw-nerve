@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WordButton } from '@/components/ui/WordButton';
@@ -94,7 +94,7 @@ export function StopConfirm({ state }: { state: ItemActionsState }) {
   );
 }
 
-/** The note that goes back with a task. Without words there is nothing to send. Cancel and Escape keep nothing. */
+/** The note that goes back with a task. Images stay local until the undo window closes. Cancel and Escape keep nothing. */
 export function BackNote({ state }: { state: ItemActionsState }) {
   const form = useRef<HTMLFormElement>(null);
   const close = () => {
@@ -102,7 +102,8 @@ export function BackNote({ state }: { state: ItemActionsState }) {
     state.setNoteOpen(false);
   };
   useEscapeWithin(form, close);
-  const ready = state.note.trim().length > 0;
+  const [images, setImages] = useState<File[]>([]);
+  const ready = state.note.trim().length > 0 || images.length > 0;
   return (
     <form
       ref={form}
@@ -110,19 +111,39 @@ export function BackNote({ state }: { state: ItemActionsState }) {
       className="desk-field-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready) void state.run('request-changes');
+        if (ready) void state.run('request-changes', images);
       }}
     >
       <Input
         aria-label="What needs to change"
         placeholder="What needs to change"
         value={state.note}
+        onPaste={(event) => {
+          const data = event.clipboardData;
+          const files = Array.from(data.files ?? []).filter(file => file.type.startsWith('image/'));
+          if (!files.length) {
+            for (const item of Array.from(data.items ?? [])) {
+              if (!item.type.startsWith('image/')) continue;
+              const file = item.getAsFile();
+              if (file) files.push(file);
+            }
+          }
+          if (!files.length) return;
+          event.preventDefault();
+          setImages(previous => [...previous, ...files]);
+        }}
         disabled={state.locked}
         maxLength={5000}
         autoFocus
         onChange={(event) => state.setNote(event.target.value)}
       />
       <span className="desk-buttons">
+        {images.map((image, index) => (
+          <Button key={index} type="button" size="row" variant="quiet" disabled={state.locked}
+            title={image.name} onClick={() => setImages(files => files.filter((_, i) => i !== index))}>
+            Remove image {index + 1}
+          </Button>
+        ))}
         <Button type="submit" size="row" disabled={state.locked || !ready}>Send back</Button>
         <Button size="row" variant="quiet" disabled={state.locked} onClick={close}>Cancel</Button>
       </span>

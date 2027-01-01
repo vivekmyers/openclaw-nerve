@@ -1197,6 +1197,26 @@ const { onOpen } = renderView();
       expect(onOpen).not.toHaveBeenCalled();
     });
 
+    it('Send back waits for Undo and uses the pasted image version', async () => {
+      const { taskRequests } = await import('@/features/kanban/lib/taskRequests');
+      const upload = vi.spyOn(taskRequests, 'addAttachment').mockResolvedValue({ ...task(), version: 2 });
+      fetchMock.mockImplementation(async () => respond(200, { ok: true, version: 3 }));
+      setSources({ tasks: [task()] });
+      renderView();
+      const start = within(screen.getByTestId('attention-lead'));
+      fireEvent.click(start.getByRole('button', { name: 'Send back' }));
+      const field = start.getByRole('textbox', { name: 'What needs to change' });
+      const image = new File(['png'], 'shot.png', { type: 'image/png' });
+      fireEvent.paste(field, { clipboardData: { files: [image] } });
+      fireEvent.change(field, { target: { value: 'Fix this' } });
+      fireEvent.click(start.getAllByRole('button', { name: 'Send back' })[1]);
+      expect(upload).not.toHaveBeenCalled();
+      await pass();
+      expect(upload).toHaveBeenCalledWith('t1', 1, image);
+      expect(calls()).toEqual([{ url: '/api/kanban/tasks/t1/reject', method: 'POST', body: { note: 'Fix this', version: 2, start: true } }]);
+      upload.mockRestore();
+    });
+
     it('Send back opens a note, needs words, and sends them after the window, with the start of its agent', async () => {
       fetchMock.mockImplementation(async () => respond(200, { ok: true, version: 2, creationId: null, assignee: 'agent:forge' }));
       const value = setSources({ tasks: [task()] });

@@ -1,3 +1,4 @@
+import { taskRequests } from '@/features/kanban/lib/taskRequests';
 /**
  * The actions an Attention item offers and the requests behind them. These are the only writes
  * the brief makes; the polling hook stays read-only. Request shapes match useKanban,
@@ -162,8 +163,12 @@ async function cronPost(url: string, body?: unknown, keepalive = false): Promise
  * Back to its agent with a note. One request saves the note and starts the agent, so that a window that is
  * closed right after cannot leave the half of it. When only the start fails, the words say what is left.
  */
-async function sendTaskBack(item: AttentionItem, note: string, keepalive: boolean): Promise<Done | void> {
-  const { version } = item.detail;
+async function sendTaskBack(item: AttentionItem & { reviewImages?: File[] }, note: string, keepalive: boolean): Promise<Done | void> {
+  let { version } = item.detail;
+  for (const image of item.reviewImages ?? []) {
+    version ??= (await taskRequests.read(item.sourceId)).version;
+    version = (await taskRequests.addAttachment(item.sourceId, version, image)).version;
+  }
   const returned = await kanbanPost(
     `/api/kanban/tasks/${encodeURIComponent(item.sourceId)}/reject`,
     { note, start: true, ...(version === undefined ? {} : { version }) },
@@ -258,7 +263,7 @@ export interface ItemActionsState {
   setNoteOpen: (value: boolean) => void;
   note: string;
   setNote: (value: string) => void;
-  run: (action: ActionId) => Promise<void>;
+  run: (action: ActionId, images?: File[]) => Promise<void>;
   /** A click on an action: Stop asks to confirm, Request changes opens its note, the rest run. */
   begin: (action: ActionId) => void;
   labelOf: (action: ActionId) => string;
@@ -352,17 +357,18 @@ export function useItemActions(item: AttentionItem, config: AttentionActionsConf
     deferred?.clearError(item.key);
   };
 
-  const run = async (action: ActionId) => {
+  const run = async (action: ActionId, images: File[] = []) => {
     if (isLocked(action) || !config) return;
     if (item.kind === 'approval' && item.deadline !== undefined && item.deadline <= Date.now()) {
       setError('This approval expired.');
       return;
     }
-    const text = action === 'request-changes' ? note : undefined;
+    const target = images.length ? { ...item, reviewImages: images } : item;
+    const text = action === 'request-changes' ? (note.trim() || (images.length ? 'Please review the attached screenshot(s).' : '')) : undefined;
     if (deferred) {
-      if (action === 'request-changes' && !note.trim()) return;
+      if (action === 'request-changes' && !text) return;
       clearError();
-      if (!deferred.commit(item, action, text)) return;
+      if (!deferred.commit(target, action, text)) return;
       setConfirming(false);
       // The item turns into its receipt; the board moves focus on, so the note does not take it back.
       if (field) field.setOpen(false, undefined, false);
@@ -374,7 +380,7 @@ export function useItemActions(item: AttentionItem, config: AttentionActionsConf
     setBusy(action);
     setError(null);
     try {
-      await postAction(item, action, text, config.rpc);
+      await postAction(target, action, text, config.rpc);
       setDone(action);
       setConfirming(false);
       setNoteOpen(false);
