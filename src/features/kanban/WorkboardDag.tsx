@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
 import type { People } from './lib/people';
 import { WORKBOARD_LANES, type WorkboardCard } from './lib/workboard';
 import { cardKey, chain, dagSize, keyedCards, layoutDag, type DagCard, type DagEdge } from './lib/workboardDag';
@@ -47,6 +48,14 @@ function DagPanel({ card, actions, left, top, onOpen, onClose }: { card: Workboa
 }
 
 
+/** Details that are not already announced as part of the node's button label. */
+function cardDetails(card: WorkboardCard) {
+  return [
+    card.priority && card.priority !== 'normal' && 'Priority: ' + card.priority,
+    card.labels?.length && 'Labels: ' + card.labels.join(', '),
+  ].filter(Boolean);
+}
+
 /** Leave the source box and enter the target box on the sides that face each other. */
 function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
   const w = dagSize.nodeWidth, h = dagSize.nodeHeight;
@@ -63,14 +72,13 @@ function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
   return `M ${x1} ${ay} C ${x1 + bend} ${ay}, ${x2 - bend} ${by}, ${x2} ${by}`;
 }
 
-function showFullTitle(node: HTMLButtonElement) {
-  const title = node.querySelector<HTMLElement>('.workboard-dag-title');
+function showCardPreview(node: HTMLButtonElement) {
   // The DOM library predates the source option for implicit CSS anchoring.
   const preview = node.querySelector<HTMLElement & { showPopover(options: { source: HTMLElement }): void }>('.workboard-dag-title-preview');
-  if (title && title.scrollHeight > title.clientHeight) preview?.showPopover?.({ source: node });
+  preview?.showPopover?.({ source: node });
 }
 
-function hideFullTitle(node: HTMLButtonElement) {
+function hideCardPreview(node: HTMLButtonElement) {
   node.querySelector<HTMLElement>('.workboard-dag-title-preview')?.hidePopover?.();
 }
 
@@ -187,6 +195,11 @@ export function WorkboardDag({ cards, all, people, suggested, onOpen, loose = fa
         {layout.nodes.map(({ x, y, card: { id } }, index) => {
           const card = byId.get(id)!;
           const about = `workboard-links-${name}-${index}`;
+          const agent = card.agentId ? people.agent(card.agentId) : undefined;
+          const owner = agent?.name ?? 'Unassigned';
+          const state = card.status === 'running' ? 'live' : card.status === 'blocked' || card.status === 'review' ? 'operator' : 'off';
+          const details = cardDetails(card);
+          const meta = WORKBOARD_LANES[card.status] + ' · ' + owner;
           return <button
             key={id}
             type="button"
@@ -198,15 +211,20 @@ export function WorkboardDag({ cards, all, people, suggested, onOpen, loose = fa
             style={{ left: u(pad + x), top: u(pad + y), width: u(dagSize.nodeWidth), height: u(dagSize.nodeHeight) }}
             onClick={() => setFocus(focus === id ? undefined : id)}
             onDoubleClick={onOpen && ((event) => onOpen(card, event.currentTarget))}
-            onMouseEnter={(event) => showFullTitle(event.currentTarget)}
-            onMouseLeave={(event) => { if (!event.currentTarget.matches(':focus-visible')) hideFullTitle(event.currentTarget); }}
-            onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) showFullTitle(event.currentTarget); }}
-            onBlur={(event) => { if (!event.currentTarget.matches(':hover')) hideFullTitle(event.currentTarget); }}
+            onMouseEnter={(event) => showCardPreview(event.currentTarget)}
+            onMouseLeave={(event) => { if (!event.currentTarget.matches(':focus-visible')) hideCardPreview(event.currentTarget); }}
+            onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) showCardPreview(event.currentTarget); }}
+            onBlur={(event) => { if (!event.currentTarget.matches(':hover')) hideCardPreview(event.currentTarget); }}
           >
-            <span className="workboard-dag-title">{card.title}</span>
-            <span className="workboard-dag-meta"><span className="workboard-dag-dot" aria-hidden="true" />{WORKBOARD_LANES[card.status]} · {card.agentId ? people.agent(card.agentId).name : 'Unassigned'}</span>
-            <span className="workboard-dag-title-preview type-small" popover="manual" aria-hidden="true">{card.title}</span>
-            <span id={about} hidden>{spoken.get(id)}</span>
+            {agent
+              ? <AgentKey decorative size={22} agentId={card.agentId ?? undefined} name={agent.name} letters={agent.letters} state={state} />
+              : <PersonKey decorative who="nobody" size={22} />}
+            <span className="workboard-dag-body">
+              <span className="workboard-dag-title">{card.title}</span>
+              <span className="workboard-dag-meta"><span className="workboard-dag-dot" aria-hidden="true" />{meta}</span>
+            </span>
+            <span className="workboard-dag-title-preview type-small" popover="manual" aria-hidden="true">{[card.title, meta, ...details].filter(Boolean).join('\n')}</span>
+            <span id={about} hidden>{[...details, spoken.get(id)].filter(Boolean).join(' ')}</span>
           </button>;
         })}
         {actions && focus && at.get(focus) && byId.get(focus) && (() => {

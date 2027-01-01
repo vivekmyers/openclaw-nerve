@@ -262,6 +262,15 @@
     padding: calc(16 * var(--u)) calc(24 * var(--u));
     border-bottom: 1px solid var(--color-bar-line);
   }
+  /* The card for a new task stands above the graph, where there are no lanes to hold it */
+  .board-newtask {
+    flex: none;
+    padding: calc(12 * var(--u)) calc(16 * var(--u));
+    border-bottom: 1px solid var(--color-bar-line);
+  }
+  .board-newtask > .new-task {
+    max-width: calc(46rem);
+  }
   .board-scroll {
     display: flex;
     flex: 1 1 auto;

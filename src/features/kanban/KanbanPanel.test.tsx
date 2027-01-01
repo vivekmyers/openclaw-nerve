@@ -198,6 +198,18 @@ describe('a new task', () => {
     act(() => { window.dispatchEvent(new Event('nerve:open-create-task')); });
     expect(screen.getByRole('group', { name: 'New task' })).toBeInTheDocument();
   });
+
+  it('opens on the graph too, above the linked cards instead of a lane', async () => {
+    const { user } = await open([task('a')]);
+    act(() => { window.dispatchEvent(new Event(TOGGLE_GRAPH_EVENT)); });
+    expect(screen.queryByRole('region')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    const form = await screen.findByRole('group', { name: 'New task' });
+    expect(form.closest('.board-newtask')).not.toBeNull();
+    await user.type(within(form).getByRole('textbox'), 'Write the docs{Enter}');
+    await waitFor(() => expect(server.sent[0]).toMatchObject({ what: 'POST', body: { title: 'Write the docs', status: 'todo' } }));
+    expect(screen.queryByRole('group', { name: 'New task' })).toBeNull();
+  });
 });
 
 describe('the page of a task', () => {
