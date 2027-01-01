@@ -712,7 +712,7 @@
   .pill-skill, .box-shortcuts [data-token='$'] {
     --token-color: var(--color-green);
   }
-  /* The glass reaches past the word, and the margin gives that room back: the letters keep their place and
+  /* The tint reaches past the word, and the margin gives that room back: the letters keep their place and
      the lines break where the field breaks them. A plate that runs over a line end is cut there, because one
      closed on each line would push the letters of the next. */
   .pill-mirror .pill {
@@ -734,16 +734,16 @@
     width: calc(26 * var(--u));
     height: calc(26 * var(--u));
     padding: 0;
-    background: color-mix(in srgb, var(--token-color) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--token-color) 38%, transparent);
+    background: transparent;
+    border: 0;
     border-radius: var(--r-md);
-    color: color-mix(in srgb, var(--color-heading) 60%, var(--token-color));
+    color: var(--color-muted-foreground);
     font: 600 calc(15 * var(--u))/1 var(--font-mono);
     cursor: pointer;
   }
   .box-shortcuts button:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--token-color) 26%, transparent);
-    border-color: var(--token-color);
+    background: color-mix(in srgb, var(--token-color) 16%, transparent);
+    color: var(--color-heading);
   }
   .mention-emblem {
     flex: none;
