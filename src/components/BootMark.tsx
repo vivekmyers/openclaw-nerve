@@ -7,7 +7,7 @@ import { Wordmark } from './Wordmark';
 export function BootMark() {
   return (
     <div className="paper-ground flex h-dvh w-screen items-center justify-center" aria-busy="true" aria-label="Loading">
-      <Wordmark />
+      <Wordmark boot />
     </div>
   );
 }

@@ -18,6 +18,16 @@
     width: calc(22 * var(--u));
     height: calc(22 * var(--u));
   }
+  /* On the loading screen the sign stands alone on an empty ground, so it is drawn large */
+  .nerve-wordmark.nerve-wordmark--boot {
+    gap: calc(22 * var(--u));
+    font-size: calc(48 * var(--u));
+    line-height: calc(52 * var(--u));
+  }
+  .nerve-wordmark.nerve-wordmark--boot > svg {
+    width: calc(56 * var(--u));
+    height: calc(56 * var(--u));
+  }
 
   /* === The bars: what leads somewhere stands on a tone of its own, apart from what is read ===
      The top bar, the head of every column and view, and the status bar. The board's strip and the heads of
