@@ -8,7 +8,8 @@ import type { KnownAgent } from '@/features/sessions/useAgents';
 import { useChanges } from '@/features/workspace/panel';
 import { assigneeValue, canHoldTasks } from './lib/people';
 import { reasonWords } from './lib/moves';
-import { recommendedAgents } from './lib/recommendedAgents';
+import { bestRoleMatch, recommendedAgents } from './lib/recommendedAgents';
+import { fetchRoute, type RouteAnswer } from './lib/routeTask';
 import type { CreateTaskPayload } from './lib/taskRequests';
 import './board.css';
 
@@ -21,6 +22,8 @@ interface Draft {
   high: boolean;
   /** Screenshots pasted or dropped on the card, attached once the task exists. */
   images: File[];
+  /** True once the user chose who does it; until then the best role match follows the title. */
+  picked?: boolean;
 }
 
 /** Only images, so pasted text still goes into the title. */
@@ -42,17 +45,22 @@ interface NewTaskCardProps {
 }
 
 /** A new task starts as a card on top of To do: a title, who does it, and whether it is urgent. */
-export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProps) {
+export function NewTaskCard({ agents, onAdd, onClose }: NewTaskCardProps) {
   const changes = useChanges();
   const holders = agents.filter(canHoldTasks);
   const [draft, setDraft] = useState<Draft>(() => kept ?? {
-    title: '', who: holders.some((agent) => agent.id === agentId) ? assigneeValue(agentId ?? '') : '', high: false, images: [],
+    // Nobody until the words say who fits; the open chat never decides
+    title: '', who: '', high: false, images: [],
   });
   const images = useMemo(() => draft.images ?? [], [draft.images]);
   const previews = useMemo(() => images.map((file) => URL.createObjectURL(file)), [images]);
   useEffect(() => () => { previews.forEach((url) => URL.revokeObjectURL(url)); }, [previews]);
   const [showAllAgents, setShowAllAgents] = useState(false);
-  const suggestions = recommendedAgents(holders, draft.title, draft.who);
+  // The server's role-based pick for the current words; the local guess stands in until it comes
+  const [routed, setRouted] = useState<(RouteAnswer & { title: string }) | null>(null);
+  const routedAgent = routed?.title === draft.title && routed.agentId ? holders.find((a) => a.id === routed.agentId) : undefined;
+  const local = recommendedAgents(holders, draft.title, draft.who);
+  const suggestions = routedAgent ? [routedAgent, ...local.filter((a) => a.id !== routedAgent.id)].slice(0, Math.max(3, local.length)) : local;
   const shownAgents = showAllAgents ? holders : suggestions;
   const [adding, setAdding] = useState(false);
   const [failed, setFailed] = useState('');
@@ -68,8 +76,35 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
     return () => { open.current = false; };
   }, []);
 
+  const holderIds = holders.map((a) => a.id).join(',');
+  useEffect(() => {
+    const title = draft.title.trim();
+    if (!title || draft.picked || !holderIds) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      void fetchRoute(title, holderIds.split(','), abort.signal).then((answer) => {
+        if (!answer || abort.signal.aborted) return;
+        setRouted({ ...answer, title: draft.title });
+        if (!answer.agentId) return;
+        setDraft((now) => {
+          if (now.picked || now.title !== draft.title) return now;
+          const next = { ...now, who: assigneeValue(answer.agentId!) };
+          kept = next;
+          return next;
+        });
+      });
+    }, 500);
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [draft.title, draft.picked, holderIds]);
+
   const change = (next: Partial<Draft>) => {
     const changed = { ...draft, ...next };
+    if ('who' in next) changed.picked = true;
+    else if (!changed.picked && 'title' in next) {
+      // Role only: with no fitting role nobody is picked until the server answers
+      const match = bestRoleMatch(holders, changed.title);
+      changed.who = match ? assigneeValue(match.id) : '';
+    }
     kept = changed;
     setDraft(changed);
   };
@@ -161,12 +196,7 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
           <span className="type-small text-muted-foreground self-center">{showAllAgents ? 'All agents' : draft.title.trim() ? 'Suggested' : 'Assign to'}</span>
           {shownAgents.map((agent) => {
             const value = assigneeValue(agent.id);
-            return (
-              <ChipButton key={agent.id} picked={draft.who === value} onClick={() => change({ who: draft.who === value ? '' : value })}>
-                <AgentKey name={agent.name} letters={agent.letters} agentId={agent.id} size={22} decorative />
-                {agent.name}
-              </ChipButton>
-            );
+            return <ChipButton key={agent.id} picked={draft.who === value} title={agent.id === routedAgent?.id && routed?.reason ? `Fits the role: ${routed.reason}` : undefined} onClick={() => change({ who: draft.who === value ? '' : value })}><AgentKey name={agent.name} letters={agent.letters} agentId={agent.id} size={22} decorative />{agent.name}</ChipButton>;
           })}
           {holders.length > suggestions.length && <KeyWordButton picked={showAllAgents} aria-expanded={showAllAgents} onClick={() => setShowAllAgents(!showAllAgents)}>{showAllAgents ? 'Fewer agents' : 'All agents'}</KeyWordButton>}
           <KeyWordButton picked={draft.who === 'operator'} onClick={() => change({ who: draft.who === 'operator' ? '' : 'operator' })}>You</KeyWordButton>

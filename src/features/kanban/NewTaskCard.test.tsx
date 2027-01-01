@@ -1,7 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NewTaskCard } from './NewTaskCard';
+
+vi.mock('@/features/workspace/panel', () => ({ useChanges: () => ({}) }));
+const agents = ['nexus', 'ledger', 'designer', 'forge', 'iris'].map((id) => ({ id, name: id, letters: id[0] }));
+afterEach(() => {
+  const cancel = screen.queryByRole('button', { name: 'Cancel' });
+  if (cancel) fireEvent.click(cancel);
+  cleanup();
+});
 
 function png(name = 'image.png') {
   return new File([new Uint8Array([137, 80, 78, 71])], name, { type: 'image/png' });
@@ -23,6 +31,20 @@ describe('a new task card', () => {
     await user.click(screen.getByRole('button', { name: /^Add/ }));
     expect(onAdd).toHaveBeenCalledWith({ title: 'Fix the pill' }, [image]);
   });
+});
+
+describe('new task agent suggestions', () => {
+  it('shows names, updates from typing, and can reveal the whole roster', () => {
+    render(<NewTaskCard agents={agents} onAdd={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'iris' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'fix react bug' } });
+    expect(screen.getByRole('button', { name: 'forge' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ledger' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All agents' }));
+    expect(screen.getByRole('button', { name: 'ledger' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fewer agents' }));
+    expect(screen.queryByRole('button', { name: 'ledger' })).not.toBeInTheDocument();
+  });
 
   it('leaves pasted text to the title', () => {
     const onAdd = vi.fn(async () => undefined);
@@ -30,5 +52,14 @@ describe('a new task card', () => {
     const field = screen.getByRole('textbox', { name: 'What needs doing?' });
     fireEvent.paste(field, { clipboardData: { files: [], types: ['text/plain'], getData: () => 'words' } });
     expect(screen.queryByRole('group', { name: 'Images for this task' })).toBeNull();
+  });
+  it('auto-picks by role, never the open chat agent or alphabetical', () => {
+    const onAdd = vi.fn().mockResolvedValue(undefined);
+    render(<NewTaskCard agents={agents} agentId="ledger" onAdd={onAdd} onClose={vi.fn()} />);
+    for (const b of screen.queryAllByRole('button', { pressed: true })) expect(b).not.toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'fix react bug' } });
+    expect(screen.getByRole('button', { name: 'forge' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzz' } });
+    expect(screen.getByRole('button', { name: 'ledger' })).toHaveAttribute('aria-pressed', 'false');
   });
 });

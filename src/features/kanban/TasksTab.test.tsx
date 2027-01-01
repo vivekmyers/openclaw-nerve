@@ -291,11 +291,13 @@ describe('what needs you', () => {
 });
 
 describe('a new task', () => {
-  it('is a card on top of To do, for the agent of the open chat, and gives the focus back', async () => {
+  it('is a card on top of To do, not preset to the open chat, and gives the focus back', async () => {
     const { user } = await open([task('a')]);
     await user.click(screen.getByRole('button', { name: 'New task' }));
     const form = within(within(lane('To do')).getByRole('group', { name: 'New task' }));
-    expect(form.getByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'true');
+    expect(form.getByRole('button', { name: 'Bo' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(form.getByRole('button', { name: 'Bo' }));
+    await user.click(form.getByRole('textbox'));
     await user.keyboard('Write it down{Enter}');
     await waitFor(() => expect(cards('To do')).toEqual(['Write it down', 'Task a']));
     expect(server.sent[0].body).toMatchObject({ title: 'Write it down', assignee: 'agent:bo', status: 'todo' });
@@ -308,7 +310,7 @@ describe('a new task', () => {
     await user.click(screen.getByRole('button', { name: 'Ada' }));
     await user.click(screen.getByRole('button', { name: 'New task' }));
     const form = within(screen.getByRole('group', { name: 'New task' }));
-    expect(form.getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'true');
+    expect(form.getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'false');
     await user.click(form.getByRole('button', { name: 'You' }));
     await user.type(form.getByRole('textbox'), 'Mine{Enter}');
     await waitFor(() => expect(cards('To do')).toEqual(['Mine', 'Task a']));
