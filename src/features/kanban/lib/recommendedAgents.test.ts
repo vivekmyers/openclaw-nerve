@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recommendedAgents } from './recommendedAgents';
+import { bestRoleMatch, recommendedAgents } from './recommendedAgents';
 
 const agents = ['main', 'nexus', 'ledger', 'designer', 'forge', 'iris'].map((id) => ({ id, name: id, letters: id[0] }));
 
@@ -21,6 +21,16 @@ describe('recommendedAgents', () => {
   it('handles empty rosters and unknown tasks deterministically', () => {
     expect(recommendedAgents([], 'anything')).toEqual([]);
     expect(recommendedAgents(agents, 'unrecognized')).toEqual(recommendedAgents(agents, ''));
+  });
+  it('never falls back to alphabetical order', () => {
+    const abc = ['advocate', 'aegis', 'forge', 'nexus'].map((id) => ({ id, name: id, letters: id[0] }));
+    expect(recommendedAgents(abc, 'unrecognized')[0].id).toBe('nexus');
+    expect(bestRoleMatch(abc, 'unrecognized')).toBeUndefined();
+  });
+  it('picks by role for real board titles', () => {
+    const abc = ['advocate', 'aegis', 'forge', 'nexus'].map((id) => ({ id, name: id, letters: id[0] }));
+    expect(bestRoleMatch(abc, 'split into upload and paste')?.id).toBe('forge');
+    expect(bestRoleMatch(abc, 'auto assignment should be intelligent based on role')?.id).toBe('nexus');
   });
 });
 
