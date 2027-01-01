@@ -46,11 +46,18 @@ export function PillText({ text, agentIds, source, className }: PillTextProps) {
   }, [source, text]);
 
   if (!hasPills) return null;
+  const adjacent = (index: number, direction: -1 | 1) =>
+    segments[index + direction]?.text === ' ' && segments[index + 2 * direction]?.kind === 'pill';
+
   return (
     <div ref={mirror} aria-hidden="true" style={{ color: 'transparent' }} className={`pill-mirror ${className}`}>
       {segments.map((segment, index) => (
         segment.kind === 'pill'
-          ? <span key={index} className={`pill pill-${segment.pill}`}>{segment.text}</span>
+          ? <span key={index} className={[
+            'pill', 'pill-' + segment.pill,
+            adjacent(index, -1) && 'pill-tight-start',
+            adjacent(index, 1) && 'pill-tight-end',
+          ].filter(Boolean).join(' ')}>{segment.text}</span>
           : <Fragment key={index}>{segment.text}</Fragment>
       ))}
       {text.endsWith('\n') && '\u200b'}

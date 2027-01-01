@@ -722,6 +722,18 @@
     -webkit-box-decoration-break: slice;
     box-decoration-break: slice;
   }
+  .pill-command {
+    --pill-line: 80%;
+  }
+  /* Preserve the space between references without changing text advance. */
+  .pill-mirror .pill-tight-end {
+    padding-inline-end: var(--u);
+    margin-inline-end: calc(-1 * var(--u));
+  }
+  .pill-mirror .pill-tight-start {
+    padding-inline-start: var(--u);
+    margin-inline-start: calc(-1 * var(--u));
+  }
   .box-shortcuts {
     display: flex;
     align-items: center;
