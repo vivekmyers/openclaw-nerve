@@ -24,6 +24,10 @@ export function seriesKey(title: string): string | undefined {
   return m[1].replace(STEP, '').replace(/\s+/g, ' ').trim().toLowerCase() || undefined;
 }
 
+export function sameOwner(a: WorkboardCard, b: WorkboardCard): boolean {
+  return !a.agentId || !b.agentId || a.agentId === b.agentId;
+}
+
 function norm(text: string) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}#/]+/gu, ' ').trim();
 }
@@ -47,9 +51,14 @@ function idTarget(cards: readonly WorkboardCard[], token: string) {
  */
 export function inferDeps(cards: readonly WorkboardCard[]): InferredDep[] {
   const out: InferredDep[] = [];
+  const byId = new Map(cards.map((c) => [c.id, c]));
   const seen = new Set(dagEdges(cards).map((e) => e.from + '\n' + e.to));
   const add = (from: string, to: string, reason: InferredDep['reason']) => {
     if (from === to) return;
+    const a = byId.get(from), b = byId.get(to);
+    // A prerequisite between two owners asserts that one agent's work blocks another's. That is
+    // a delegation/handoff decision, not a text inference, so never guess one across owners.
+    if (a && b && !sameOwner(a, b)) return;
     const key = from + '\n' + to;
     if (seen.has(key) || seen.has(to + '\n' + from)) return;
     seen.add(key);
@@ -143,10 +152,15 @@ function dropLoops(cards: readonly WorkboardCard[], deps: InferredDep[]): Inferr
   return kept;
 }
 
+/** Most upstream links Auto-link attaches to one card, so a broad text match cannot bury it. */
+export const MAX_PARENT_LINKS = 8;
+
 /**
- * Parent patches to write for cards still in triage: each triage card gains the inferred
- * upstream cards that are not done. Pairs written once before (and perhaps removed by a
- * person since) are skipped via `applied`.
+ * Parent patches to write for cards still awaiting triage: an unowned triage card gains the
+ * inferred upstream cards that are not done. A card that already has an owner is being triaged
+ * or delegated by someone, so it is left alone rather than silently re-parented. Pairs written
+ * once before (and perhaps removed by a person since) are skipped via `applied`, and no card
+ * gains more than `MAX_PARENT_LINKS` inferred parents.
  */
 export function triagePatches(cards: readonly WorkboardCard[], deps: readonly InferredDep[], applied: ReadonlySet<string> = new Set()) {
   const byId = new Map(cards.map((c) => [c.id, c]));
@@ -155,9 +169,12 @@ export function triagePatches(cards: readonly WorkboardCard[], deps: readonly In
     const card = byId.get(dep.to);
     const parent = byId.get(dep.from);
     if (!card || !parent || card.status !== 'triage' || parent.status === 'done') continue;
+    // Sensible about triage: only a card nobody has picked up is a candidate for a new parent.
+    if (card.agentId) continue;
     if (applied.has(dep.from + '>' + dep.to)) continue;
     const patch = patches.get(card.id) ?? { card, parents: [...(card.parents ?? [])], added: [] };
     if (patch.parents.includes(dep.from)) continue;
+    if (patch.parents.length >= MAX_PARENT_LINKS) continue;
     patch.parents.push(dep.from);
     patch.added.push(dep.from);
     patches.set(card.id, patch);

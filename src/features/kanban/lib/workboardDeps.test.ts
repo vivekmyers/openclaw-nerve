@@ -86,4 +86,26 @@ describe('inferred Workboard dependencies', () => {
     expect(triagePatches(cards, deps).map((p) => [p.card.id, p.parents])).toEqual([['q', ['p']]]);
     expect(triagePatches(cards, deps, new Set(['p>q']))).toEqual([]);
   });
+
+  it('never links cards owned by two different agents, but links an unowned card to any owner', () => {
+    const cards = [
+      card('a', 'Fix API', { agentId: 'forge' }),
+      card('b', 'Ship after Fix API', { agentId: 'mint' }),
+      card('c', 'Docs after Fix API', { agentId: 'forge' }),
+      card('d', 'Notes after Fix API'),
+    ];
+    expect(inferDeps(cards).map(({ from, to }) => from + '>' + to).sort()).toEqual(['a>c', 'a>d']);
+  });
+
+  it('leaves an already-owned triage card alone and caps inferred parents', () => {
+    const parents = Array.from({ length: 12 }, (_, i) => card('p' + i, 'Root ' + i));
+    const notes = parents.map((p) => `needs ${p.title}`).join('. ');
+    const child = card('child', 'Totals', { notes });
+    const owned = card('owned', 'Picked up', { notes, agentId: 'forge' });
+    const all = [...parents, child, owned];
+    const patches = triagePatches(all, inferDeps(all));
+    const byCard = new Map(patches.map((p) => [p.card.id, p]));
+    expect(byCard.has('owned')).toBe(false);
+    expect(byCard.get('child')!.added.length).toBe(8);
+  });
 });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KanbanTask } from '../types';
 import type { UpdateTaskPayload } from '../lib/taskRequests';
 import { localDagCards } from '../lib/localDag';
-import { inferDeps, type InferredDep } from '../lib/workboardDeps';
+import { inferDeps, MAX_PARENT_LINKS, type InferredDep } from '../lib/workboardDeps';
 
 const STORE = 'nerve.kanban.autoLink.applied';
 const ENABLED = 'nerve.kanban.autoLink.enabled';
@@ -33,7 +33,7 @@ export function useLocalAutoLink(tasks: readonly KanbanTask[], update: (id: stri
       if (!task || !parent || (task.status !== 'backlog' && task.status !== 'todo') || task.run?.status === 'running' || parent.status === 'done' || parent.status === 'cancelled') continue;
       if (applied.has(dep.from + '>' + dep.to)) continue;
       const patch = patches.get(task.id) ?? { task, ids: [...(task.prerequisiteIds ?? [])], fresh: [] };
-      if (patch.ids.includes(dep.from) || patch.ids.length >= 50) continue;
+      if (patch.ids.includes(dep.from) || patch.ids.length >= MAX_PARENT_LINKS) continue;
       patch.ids.push(dep.from);
       patch.fresh.push(dep.from);
       patches.set(task.id, patch);
