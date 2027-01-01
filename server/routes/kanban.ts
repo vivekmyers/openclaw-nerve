@@ -13,8 +13,18 @@
  */
 
 import { Hono, type Context } from 'hono';
+import fs from 'node:fs';
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { z } from 'zod';
+import {
+  saveAttachment,
+  deleteAttachmentFile,
+  deleteTaskAttachments,
+  resolveAttachmentFile,
+  ATTACHMENT_MIME,
+  attachmentPath,
+} from '../lib/kanban-attachments.js';
 import { rateLimitGeneral, rateLimitPolling } from '../middleware/rate-limit.js';
 import {
   getKanbanStore,
@@ -1358,6 +1368,123 @@ app.patch('/api/kanban/tasks/:id', rateLimitGeneral, async (c) => {
   }
 });
 
+const addAttachmentSchema = z.object({
+  version: z.number().int().min(1),
+  name: z.string().min(1).max(200),
+  mime: z.string().min(1).max(200),
+  data: z.string().min(1).max(20_000_000),
+});
+
+// POST /api/kanban/tasks/:id/attachments
+app.post('/api/kanban/tasks/:id/attachments', rateLimitGeneral, async (c) => {
+  const store = getKanbanStore();
+  const id = c.req.param('id');
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'validation_error', details: 'Invalid JSON body' }, 400);
+  }
+
+  const parsed = addAttachmentSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: 'validation_error', details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400);
+  }
+  if (!ATTACHMENT_MIME.test(parsed.data.mime)) {
+    return c.json({ error: 'validation_error', details: 'Only images can be attached' }, 400);
+  }
+
+  const bytes = Buffer.from(parsed.data.data, 'base64');
+  if (bytes.byteLength === 0) {
+    return c.json({ error: 'validation_error', details: 'The image is empty' }, 400);
+  }
+
+  let stored;
+  try {
+    stored = await saveAttachment(id, { name: parsed.data.name, mime: parsed.data.mime, bytes });
+  } catch {
+    return c.json({ error: 'server_error', details: 'The image could not be stored' }, 500);
+  }
+
+  try {
+    const updated = await store.addAttachment(id, parsed.data.version, stored, 'operator');
+    return c.json(updated);
+  } catch (err) {
+    await deleteAttachmentFile(id, stored).catch(() => undefined);
+    if (err instanceof VersionConflictError) {
+      return c.json({ error: 'version_conflict', serverVersion: err.serverVersion, latest: err.latest }, 409);
+    }
+    if (err instanceof TaskNotFoundError) {
+      return c.json({ error: 'not_found', details: err.message }, 404);
+    }
+    throw err;
+  }
+});
+
+// GET /api/kanban/tasks/:id/attachments/:attachmentId
+app.get('/api/kanban/tasks/:id/attachments/:attachmentId', rateLimitGeneral, async (c) => {
+  const store = getKanbanStore();
+  const id = c.req.param('id');
+  const attachmentId = c.req.param('attachmentId');
+
+  let task;
+  try {
+    task = await store.getTask(id);
+  } catch (err) {
+    if (err instanceof TaskNotFoundError) return c.json({ error: 'not_found', details: 'No such task' }, 404);
+    throw err;
+  }
+
+  const attachment = (task.attachments ?? []).find((a) => a.id === attachmentId);
+  if (!attachment) return c.json({ error: 'not_found', details: 'No such image' }, 404);
+
+  const filePath = await resolveAttachmentFile(id, attachment);
+  if (!filePath) return c.json({ error: 'not_found', details: 'The image is no longer stored' }, 404);
+
+  const name = attachment.name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+  const body = Readable.toWeb(fs.createReadStream(filePath)) as unknown as ReadableStream;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': attachment.mime,
+      'Content-Length': String(attachment.size),
+      'Content-Disposition': `inline; filename="${name}"`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    },
+  });
+});
+
+// DELETE /api/kanban/tasks/:id/attachments/:attachmentId
+app.delete('/api/kanban/tasks/:id/attachments/:attachmentId', rateLimitGeneral, async (c) => {
+  const store = getKanbanStore();
+  const id = c.req.param('id');
+  const attachmentId = c.req.param('attachmentId');
+
+  const parsed = deleteQuerySchema.safeParse({ version: c.req.query('version') });
+  if (!parsed.success) {
+    return c.json({ error: 'validation_error', details: 'version: Expected a whole number above 0' }, 400);
+  }
+
+  try {
+    const before = await store.getTask(id);
+    const attachment = (before.attachments ?? []).find((a) => a.id === attachmentId);
+    const version = parsed.data.version ?? before.version;
+    const updated = await store.removeAttachment(id, version, attachmentId, 'operator');
+    if (attachment) await deleteAttachmentFile(id, attachment).catch(() => undefined);
+    return c.json(updated);
+  } catch (err) {
+    if (err instanceof VersionConflictError) {
+      return c.json({ error: 'version_conflict', details: 'The task changed meanwhile, so the image stays.', serverVersion: err.serverVersion, latest: err.latest }, 409);
+    }
+    if (err instanceof TaskNotFoundError) {
+      return c.json({ error: 'not_found', details: err.message }, 404);
+    }
+    throw err;
+  }
+});
+
 // DELETE /api/kanban/tasks/:id
 app.delete('/api/kanban/tasks/:id', rateLimitGeneral, async (c) => {
   const store = getKanbanStore();
@@ -1371,6 +1498,7 @@ app.delete('/api/kanban/tasks/:id', rateLimitGeneral, async (c) => {
 
   try {
     const deleted = await store.deleteTask(id, 'operator', parsed.data.version);
+    await deleteTaskAttachments(id).catch(() => undefined);
     if (deleted.run?.status === 'running') {
       stopAgentOfRun(deleted);
     }
@@ -1684,6 +1812,10 @@ function buildKanbanTaskPrompt(task: KanbanTask): string {
     `Title: ${task.title}`,
     `Description: ${task.description || task.title}`,
   ];
+  const attachments = task.attachments ?? [];
+  if (attachments.length > 0) {
+    parts.push(`Images attached to this task (absolute paths on this machine):\n${attachments.map((a) => `- ${attachmentPath(task.id, a)}`).join('\n')}`);
+  }
   const feedback = task.feedback ?? [];
   const sentBack = [...feedback].reverse().find((entry) => entry.result?.trim())?.result;
   if (sentBack) {

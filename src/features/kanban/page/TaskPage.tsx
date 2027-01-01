@@ -20,10 +20,12 @@ import { useTaskEdit } from '../hooks/useTaskEdit';
 import { runningChat, useTaskQuestions, useWaitsForOk } from '../hooks/useTaskQuestions';
 import type { TaskBoard } from '../hooks/useTaskBoard';
 import { WORK_LANE } from '../lib/moves';
+import { taskRequests } from '../lib/taskRequests';
 import { readTaskDraft, writeTaskDraft, type TaskDraft } from '../lib/taskDrafts';
 import { isFinished, lightOf, reasonOf, taskState, type ShownTask, type TaskState } from '../lib/taskState';
 import { addedWords, dayWords, standingOf } from '../lib/taskWords';
 import { AskedPart } from './AskedPart';
+import { TaskAttachments } from '../TaskAttachments';
 import { SoFar } from './SoFar';
 import { TaskApproval } from './TaskApproval';
 import { TaskFacts } from './TaskFacts';
@@ -174,6 +176,20 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
     [cut, save],
   );
 
+  const attachImages = useCallback(async (files: File[]) => {
+    let latest = task;
+    for (const file of files) {
+      const updated = await taskRequests.addAttachment(task.id, latest.version, file);
+      latest = updated;
+      keep(updated);
+    }
+  }, [task, keep]);
+
+  const removeImage = useCallback(async (attachmentId: string) => {
+    const updated = await taskRequests.removeAttachment(task.id, task.version, attachmentId);
+    keep(updated);
+  }, [task, keep]);
+
   const working = state === 'working' || state === 'asks';
   const waits = !working && (task.status === 'backlog' || task.status === 'todo');
   const notes = task.feedback.filter((one) => one.note.trim());
@@ -211,7 +227,9 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
           draft={draft.asked}
           onDraft={(asked) => write({ asked })}
           onSave={(text, base) => edit(task, () => ({ description: text || null }), (latest) => (latest.description ?? '') !== base)}
+          onAttachImages={attachImages}
         />
+        <TaskAttachments task={task} onAttach={attachImages} onRemove={removeImage} />
         {notes.length > 0 && (
           <PanelPart name="You said">
             <ol className="flex flex-col gap-[0.6667rem]">
@@ -236,6 +254,7 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
         )}
         {state === 'review' && (
           <YourCall
+            onAttachImages={attachImages}
             agentName={agentName}
             note={draft.call ?? ''}
             main={!beside}

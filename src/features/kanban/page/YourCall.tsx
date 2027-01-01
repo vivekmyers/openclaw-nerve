@@ -12,14 +12,18 @@ interface YourCallProps {
   main: boolean;
   note: string;
   onNote: (note: string) => void;
+  onAttachImages: (files: File[]) => Promise<void>;
   onApprove: () => void;
   onSendBack: (note: string) => void;
 }
 
 /** Approve the result, or send it back with what to change. The one you are about to press is blue. */
-export function YourCall({ agentName, main, note, onNote, onApprove, onSendBack }: YourCallProps) {
+export function YourCall({ agentName, main, note, onNote, onAttachImages, onApprove, onSendBack }: YourCallProps) {
   const changes = useChanges();
   const [asked, setAsked] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const written = note.trim().length > 0;
   const missing = asked && !written;
@@ -36,13 +40,41 @@ export function YourCall({ agentName, main, note, onNote, onApprove, onSendBack 
         invalid={missing}
         maxLength={LONGEST_NOTE}
         value={note}
+        onPaste={async (event) => {
+          const data = event.clipboardData;
+          const files = Array.from(data.files ?? []).filter(file => file.type.startsWith('image/'));
+          if (!files.length) {
+            for (const item of Array.from(data.items ?? [])) {
+              if (!item.type.startsWith('image/')) continue;
+              const file = item.getAsFile();
+              if (file) files.push(file);
+            }
+          }
+          if (!files.length) return;
+          event.preventDefault();
+          if (uploading || changes['aria-disabled']) return;
+          setUploading(true);
+          setFailed(false);
+          setMessage('Attaching images…');
+          try {
+            await onAttachImages(files);
+            setMessage(files.length === 1 ? 'Image attached to task.' : 'Images attached to task.');
+          } catch (error) {
+            setFailed(true);
+            setMessage(error instanceof Error ? error.message : 'Could not attach the image.');
+          } finally {
+            setUploading(false);
+          }
+        }}
         onChange={(event) => onNote(event.target.value)}
       />
+      {message && <p role={failed ? 'alert' : 'status'} className="type-text">{message}</p>}
       {missing && <p id="your-call-missing" role="alert" className="type-text mt-[0.5333rem] text-red-text">Say what to change first.</p>}
       <div className="mt-[0.8rem] flex gap-[0.5333rem]">
-        <Button {...changes} variant={main && !written ? 'main' : 'outline'} onClick={onApprove}>Approve</Button>
+        <Button {...changes} disabled={uploading} variant={main && !written ? 'main' : 'outline'} onClick={onApprove}>Approve</Button>
         <Button
           {...changes}
+          disabled={uploading}
           variant={main && written ? 'main' : 'outline'}
           onClick={() => {
             if (written) return onSendBack(note.trim());
