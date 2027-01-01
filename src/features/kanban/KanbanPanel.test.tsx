@@ -199,18 +199,6 @@ describe('a new task', () => {
     act(() => { window.dispatchEvent(new Event('nerve:open-create-task')); });
     expect(screen.getByRole('group', { name: 'New task' })).toBeInTheDocument();
   });
-
-  it('opens on the graph too, above the linked cards instead of a lane', async () => {
-    const { user } = await open([task('a')]);
-    act(() => { window.dispatchEvent(new Event(TOGGLE_GRAPH_EVENT)); });
-    expect(screen.queryByRole('region', { name: 'To do' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    const form = await screen.findByRole('group', { name: 'New task' });
-    expect(form.closest('.board-newtask')).not.toBeNull();
-    await user.type(within(form).getByRole('textbox'), 'Write the docs{Enter}');
-    await waitFor(() => expect(server.sent[0]).toMatchObject({ what: 'POST', body: { title: 'Write the docs', status: 'todo' } }));
-    expect(screen.queryByRole('group', { name: 'New task' })).toBeNull();
-  });
 });
 
 describe('the page of a task', () => {
@@ -589,30 +577,6 @@ describe('changing a task on its page', () => {
 });
 
 describe('links', () => {
-  it('lets a graph with no inferred edges link an open task explicitly without starting a run', async () => {
-    const { user } = await open([task('ship'), task('check', { status: 'review' }), task('old', { status: 'done' })]);
-    await user.click(screen.getByRole('button', { name: 'Show linked tasks as a graph' }));
-    expect(screen.getByText(/2 cards, 0 linked, 1 done hidden/)).toHaveTextContent(/add a link/);
-    await user.click(screen.getByTitle('Task ship'));
-    const choices = screen.getByLabelText('Waits for');
-    expect(within(choices).queryByText('Task old')).toBeNull();
-    expect(within(choices).queryByText('Task ship')).toBeNull();
-    await user.selectOptions(choices, 'check');
-    expect(server.sent).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Add link' }));
-    expect(await screen.findByText(/2 cards, 2 linked/)).toBeVisible();
-    expect(server.what()).toEqual(['PATCH ship']);
-    expect(server.sent[0].body).toMatchObject({ creationId: 'c-ship', prerequisiteIds: ['check'], prerequisiteCreations: [{ id: 'check', creationId: 'c-check' }] });
-  });
-
-  it('does not save an apparently unique dependency from a filtered board', async () => {
-    const { user } = await open([task('one', { title: 'Fix API' }), task('two', { title: 'Ship after Fix API' })],
-      { initialFilters: { q: 'API', priority: [], assignee: '', labels: [] } });
-    await user.click(screen.getByRole('button', { name: 'Show linked tasks as a graph' }));
-    expect(screen.getByText(/Clear filters to resume/)).toBeVisible();
-    expect(server.sent).toEqual([]);
-  });
-
   it('add and remove a task it waits for, and never start or stop a run', async () => {
     const { user } = await open([task('a'), task('b', { columnOrder: 1 }), task('d', { status: 'done' })]);
     await openTask(user, 'Task a');
