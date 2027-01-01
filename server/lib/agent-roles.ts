@@ -158,7 +158,7 @@ export async function routeTask({
       });
       const parsed = parseRouteAnswer(raw, agentIds);
       if (parsed?.agentId) return { agentId: parsed.agentId, source: 'model', reason: parsed.reason, roles };
-    } catch { /* model unavailable: fall through to role keywords */ }
+    } catch (err) { console.warn('[kanban-route] model unavailable, using role keywords:', (err as Error)?.message ?? err); }
   }
   return { ...keywordRoute(task, roles), roles };
 }

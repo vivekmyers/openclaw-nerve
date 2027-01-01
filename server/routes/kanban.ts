@@ -1773,7 +1773,7 @@ app.post('/api/kanban/route', rateLimitGeneral, async (c) => {
     agentIds: body.agents,
     rpc: body.model === false || process.env.NERVE_ROUTE_MODEL === 'off' ? undefined : gatewayRpcCall,
     modelRef: process.env.NERVE_ROUTE_MODEL || process.env.NERVE_ATTENTION_SUMMARY_MODEL,
-    routerAgent: process.env.NERVE_ROUTE_AGENT || 'main',
+    routerAgent: process.env.NERVE_ROUTE_AGENT || 'nexus',
   });
   return c.json(result);
 });
