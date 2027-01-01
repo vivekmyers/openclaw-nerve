@@ -1508,6 +1508,8 @@ export default function App({ onLogout }: AppProps) {
     },
     goTasks: () => chooseViewMode('kanban'),
     goChat: () => chooseViewMode('chat'),
+    goDesk: () => chooseViewMode('attention'),
+    focusComposer: () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message input"]')?.focus(),
     toggleGraph: () => window.dispatchEvent(new Event(TOGGLE_GRAPH_EVENT)),
     toggleHelp: () => setKeysOpen(open => !open),
   }, { view: viewMode, tasks: kanbanVisible, agents: !spawnAbsent });

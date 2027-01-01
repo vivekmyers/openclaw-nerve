@@ -38,6 +38,8 @@ export const APP_SHORTCUTS: Array<{ keys: string[]; label: string; then?: boolea
   { keys: ['/'], label: 'Search: the tasks on Tasks, the messages in Chat' },
   { keys: ['g', 't'], label: 'Go to Tasks', then: true },
   { keys: ['g', 'c'], label: 'Go to Chat', then: true },
+  { keys: ['g', 'd'], label: 'Go to the Desk', then: true },
+  { keys: ['i'], label: 'In Chat: write in the message box' },
   { keys: ['v'], label: 'On Tasks: the graph, or the lanes again. Also g then g' },
   { keys: ['Esc'], label: 'Close the task page, the new task or the panel' },
   { keys: ['⌘↵'], label: 'In the note of a task to review: Send back' },
@@ -55,6 +57,10 @@ export interface AppKeyHandlers {
   search: () => void;
   goTasks: () => void;
   goChat: () => void;
+  /** The Desk (attention view). */
+  goDesk?: () => void;
+  /** Put the caret in the chat's message box. */
+  focusComposer?: () => void;
   toggleGraph: () => void;
   toggleHelp: () => void;
 }
@@ -105,6 +111,7 @@ export function useAppKeys(handlers: AppKeyHandlers, context: AppKeyContext): Sh
     // The second key of g comes first, so `g c` is not `c`
     ...(tasks ? [then('t', handlers.goTasks)] : []),
     then('c', handlers.goChat),
+    ...(handlers.goDesk ? [then('d', handlers.goDesk)] : []),
     ...(view === 'kanban' ? [then('g', handlers.toggleGraph)] : []),
     {
       key: 'g',
@@ -116,6 +123,7 @@ export function useAppKeys(handlers: AppKeyHandlers, context: AppKeyContext): Sh
     ...(agents ? [letter('n', handlers.newAgent)] : []),
     // After `then('t')`, so `g t` still goes to Tasks
     ...(view === 'chat' && handlers.newThread ? [letter('t', handlers.newThread, () => !pending())] : []),
+    ...(view === 'chat' && handlers.focusComposer ? [letter('i', handlers.focusComposer, () => !pending())] : []),
     letter('/', handlers.search),
     ...(view === 'kanban' ? [letter('v', handlers.toggleGraph)] : []),
     letter('?', handlers.toggleHelp, undefined, true),
