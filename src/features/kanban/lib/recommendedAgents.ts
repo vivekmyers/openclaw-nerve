@@ -24,8 +24,7 @@ const SPECIALTIES: Record<string, string> = {
 /** With no role match, lead with the coordinator instead of alphabetical order. */
 const FALLBACK_ORDER = ['nexus', 'forge', 'compass'];
 
-/** Instant, local suggestions; never assign on the user's behalf. */
-export function recommendedAgents(agents: readonly KnownAgent[], title: string, selected = '', limit = 3): KnownAgent[] {
+function rank(agents: readonly KnownAgent[], title: string) {
   const words = [...new Set(title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter((word) => word.length > 1);
   const ranked = agents.filter(canHoldTasks).map((agent, index) => {
     const identity = (agent.id + ' ' + agent.name).toLowerCase().split(/[^\p{L}\p{N}]+/u);
@@ -34,6 +33,18 @@ export function recommendedAgents(agents: readonly KnownAgent[], title: string, 
     const fallback = FALLBACK_ORDER.indexOf(agent.id);
     return { agent, score, index, fallback: fallback < 0 ? FALLBACK_ORDER.length : fallback };
   }).sort((a, b) => b.score - a.score || a.fallback - b.fallback || a.index - b.index);
+  return ranked;
+}
+
+/** The agent whose role best fits the title, or undefined when nothing matches. */
+export function bestRoleMatch(agents: readonly KnownAgent[], title: string): KnownAgent | undefined {
+  const top = rank(agents, title)[0];
+  return top && top.score > 0 ? top.agent : undefined;
+}
+
+/** Instant, local suggestions; never assign on the user's behalf. */
+export function recommendedAgents(agents: readonly KnownAgent[], title: string, selected = '', limit = 3): KnownAgent[] {
+  const ranked = rank(agents, title);
   const matches = ranked.filter(({ score }) => score > 0);
   const selectedAgent = ranked.find(({ agent }) => assigneeValue(agent.id) === selected)?.agent;
   const suggestions = (matches.length ? matches : ranked).slice(0, limit).map(({ agent }) => agent);

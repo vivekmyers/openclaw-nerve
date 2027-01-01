@@ -10,6 +10,7 @@
  * GET    /api/kanban/config         — Get board config
  * PUT    /api/kanban/config         — Update board config
  * POST   /api/kanban/triage/sweep   — Plan (and optionally apply) auto-assign + dedupe
+ * POST   /api/kanban/route          — Best agent for a task, by the agents' real roles (model, then keywords)
  * @module
  */
 
@@ -63,6 +64,7 @@ import {
 } from '../lib/kanban-triage.js';
 import { invokeGatewayTool } from '../lib/gateway-client.js';
 import { gatewayRpcCall } from '../lib/gateway-rpc.js';
+import { routeTask } from '../lib/agent-roles.js';
 import { listPollSessions } from '../lib/list-poll-sessions.js';
 import { pollDelayMs } from '../lib/gateway-poll.js';
 import { gatewayLacks, gatewayLists, gatewayUnsupportedAction } from '../lib/gateway-support.js';
@@ -1753,6 +1755,28 @@ async function readAllKanbanTasks(store: ReturnType<typeof getKanbanStore>): Pro
   }
   return items;
 }
+
+// POST /api/kanban/route — who should do this task, judged from each agent's own role description.
+const routeSchema = z.object({
+  title: z.string().max(500),
+  description: z.string().max(5000).optional(),
+  agents: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/i)).max(100),
+  model: z.boolean().optional(),
+});
+
+app.post('/api/kanban/route', rateLimitGeneral, async (c) => {
+  let body: z.infer<typeof routeSchema>;
+  try { body = routeSchema.parse(await c.req.json()); } catch { return c.json({ error: 'invalid_request' }, 400); }
+  const result = await routeTask({
+    title: body.title,
+    description: body.description,
+    agentIds: body.agents,
+    rpc: body.model === false || process.env.NERVE_ROUTE_MODEL === 'off' ? undefined : gatewayRpcCall,
+    modelRef: process.env.NERVE_ROUTE_MODEL || process.env.NERVE_ATTENTION_SUMMARY_MODEL,
+    routerAgent: process.env.NERVE_ROUTE_AGENT || 'main',
+  });
+  return c.json(result);
+});
 
 // POST /api/kanban/triage/sweep
 app.post('/api/kanban/triage/sweep', rateLimitGeneral, async (c) => {
