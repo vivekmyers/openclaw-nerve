@@ -71,6 +71,7 @@ import { pollDelayMs } from '../lib/gateway-poll.js';
 import { gatewayLacks, gatewayLists, gatewayUnsupportedAction } from '../lib/gateway-support.js';
 import { withMutex } from '../lib/mutex.js';
 import { parseKanbanMarkers, stripKanbanMarkers } from '../lib/parseMarkers.js';
+import { renderAgentGuidance, resolveAgentGuidance, writeAgentGuidance } from '../lib/kanban-guidance.js';
 import {
   buildKanbanFallbackRunKey,
   launchKanbanFallbackSubagentViaRpc,
@@ -1111,6 +1112,17 @@ const triageSchema = z.object({
   duplicateLabels: z.boolean().optional(),
 });
 
+const agentGuidanceSchema = z.object({
+  enabled: z.boolean().optional(),
+  outsideKanbanRuns: z.boolean().optional(),
+  targetMin: z.number().int().min(0).max(10).optional(),
+  targetMax: z.number().int().min(0).max(10).optional(),
+  maxMarkers: z.number().int().min(1).max(20).optional(),
+  encourage: z.boolean().optional(),
+  extraInstructions: z.string().max(4000).optional(),
+  file: z.string().max(1024).refine((f) => f === '' || f.startsWith('/'), { message: 'must be an absolute path or empty' }).optional(),
+});
+
 const configSchema = z.object({
   columns: z.array(columnSchema).min(1).max(10).optional(),
   defaults: z.object({
@@ -1118,9 +1130,11 @@ const configSchema = z.object({
     priority: taskPrioritySchema,
   }).optional(),
   proposalPolicy: z.enum(['confirm', 'auto']).optional(),
+  maxConcurrentRuns: z.number().int().min(1).max(50).optional(),
   defaultModel: z.string().max(100).optional(),
   defaultThinking: z.string().max(20).optional(),
   triage: triageSchema.optional(),
+  agentGuidance: agentGuidanceSchema.optional(),
 });
 
 const triageSweepSchema = z.object({
@@ -1654,6 +1668,12 @@ app.get('/api/kanban/config', rateLimitGeneral, async (c) => {
 });
 
 // PUT /api/kanban/config
+app.get('/api/kanban/config/agent-guidance', rateLimitGeneral, async (c) => {
+  const config = await getKanbanStore().getConfig();
+  const resolved = resolveAgentGuidance(config.agentGuidance);
+  return c.json({ settings: resolved, text: renderAgentGuidance(resolved), note: 'Agents pick up changes after the next OpenClaw gateway restart.' });
+});
+
 app.put('/api/kanban/config', rateLimitGeneral, async (c) => {
   const store = getKanbanStore();
 
@@ -1674,6 +1694,14 @@ app.put('/api/kanban/config', rateLimitGeneral, async (c) => {
 
   try {
     const config = await store.updateConfig(parsed.data);
+    if (parsed.data.agentGuidance) {
+      try {
+        const written = writeAgentGuidance(resolveAgentGuidance(config.agentGuidance));
+        return c.json({ ...config, agentGuidanceFile: written });
+      } catch (err) {
+        return c.json({ ...config, agentGuidanceFile: { error: String((err as Error).message) } });
+      }
+    }
     return c.json(config);
   } catch (err) {
     const invalidStatusResponse = handleInvalidTaskStatusError(c, err);

@@ -209,6 +209,8 @@ export interface KanbanTask {
   triageLabels?: TriageLabelRecord;
 }
 
+import type { KanbanAgentGuidanceConfig } from './kanban-guidance.js';
+
 export interface KanbanBoardConfig {
   columns: Array<{
     key: string;
@@ -220,9 +222,13 @@ export interface KanbanBoardConfig {
     priority: TaskPriority;
   };
   proposalPolicy: 'confirm' | 'auto';
+  /** Most cards that may sit in In Progress with a run going at once; the auto-dispatcher fills up to this. */
+  maxConcurrentRuns?: number;
   defaultModel?: string;
   defaultThinking?: string;
   triage?: KanbanTriageConfig;
+  /** Proposal guidance injected into agent prompts (see kanban-guidance.ts). */
+  agentGuidance?: Partial<KanbanAgentGuidanceConfig>;
 }
 
 // ── Proposals ────────────────────────────────────────────────────────
@@ -444,6 +450,7 @@ const DEFAULT_CONFIG: KanbanBoardConfig = {
     priority: 'normal',
   },
   proposalPolicy: 'confirm',
+  maxConcurrentRuns: 3,
 };
 
 function emptyStore(): StoreData {
@@ -569,6 +576,9 @@ export class KanbanStore {
     if (!data.config.proposalPolicy) {
       data.config.proposalPolicy = 'confirm';
     }
+    if (!data.config.maxConcurrentRuns || data.config.maxConcurrentRuns < 1) {
+      data.config.maxConcurrentRuns = DEFAULT_CONFIG.maxConcurrentRuns;
+    }
     const legacyConfig = data.config as unknown as Record<string, unknown>;
     delete legacyConfig.reviewRequired;
     delete legacyConfig.allowDoneDragBypass;
@@ -682,7 +692,11 @@ export class KanbanStore {
   }
 
   async dispatchQueue(since: number): Promise<KanbanTask[]> {
-    return this.withStore(async () => candidates((await this.readSnapshot()).data.tasks, since));
+    return this.withStore(async () => {
+      const { data } = await this.readSnapshot();
+      const maxConcurrentRuns = data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns;
+      return candidates(data.tasks, since, Date.now(), maxConcurrentRuns);
+    });
   }
 
   async runningTasks(): Promise<KanbanTask[]> {
@@ -1097,6 +1111,7 @@ export class KanbanStore {
         ...patch,
         columns: patch.columns ?? data.config.columns,
         defaults: { ...data.config.defaults, ...patch.defaults },
+        ...(patch.agentGuidance ? { agentGuidance: { ...data.config.agentGuidance, ...patch.agentGuidance } } : {}),
       };
 
       const configuredStatuses = new Set(getConfiguredStatuses(nextConfig));
@@ -1154,7 +1169,7 @@ export class KanbanStore {
         throw new VersionConflictError(task.version, task);
       }
 
-      if (actor === dispatcher && !candidates(data.tasks, Number(process.env.NERVE_KANBAN_AUTO_SINCE)).includes(task)) {
+      if (actor === dispatcher && !candidates(data.tasks, Number(process.env.NERVE_KANBAN_AUTO_SINCE), Date.now(), data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns).includes(task)) {
         throw new VersionConflictError(task.version, task);
       }
 
