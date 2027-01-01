@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ListFilter, Network, Plus, Search, X } from 'lucide-react';
+import { Link, ListFilter, Network, Plus, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuLabel, MenuRule, MenuTrigger } from '@/components/ui/Menu';
@@ -124,7 +124,7 @@ export const KanbanHeader = memo(function KanbanHeader({
           </MenuContent>
         </Menu>
         {onGraphChange && <ToolButton icon={Network} pressed={Boolean(graph)} label="Show linked tasks as a graph" word="Graph" title="Show linked tasks as a graph (V)" aria-keyshortcuts="V" onClick={() => onGraphChange(!graph)} />}
-        {onAutoLinkChange && <ToolButton pressed={Boolean(autoLink)} label="Add inferred prerequisites to backlog tasks" word="Auto-link" onClick={() => onAutoLinkChange(!autoLink)} />}
+        {onAutoLinkChange && <ToolButton icon={Link} pressed={Boolean(autoLink)} label="Save inferred links for Backlog and To do tasks" word="Auto-link" title="Save links for Backlog and To do tasks. Use “depends on #task-id”, “blocks” followed by a task title, or numbered steps in one series." onClick={() => onAutoLinkChange(!autoLink)} />}
         <Proposals
           proposals={proposals}
           loading={proposalsLoading}
