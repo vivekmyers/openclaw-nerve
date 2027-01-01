@@ -174,5 +174,101 @@
     "background": "#FBF8F6",
     "foreground": "#241F1E",
     "accent": "#C8372D"
+  },
+  {
+    "id": "catppuccin-mocha",
+    "name": "Catppuccin Mocha",
+    "type": "dark",
+    "background": "#1E1E2E",
+    "foreground": "#CDD6F4",
+    "accent": "#CBA6F7"
+  },
+  {
+    "id": "rose-pine-moon",
+    "name": "Rosé Pine Moon",
+    "type": "dark",
+    "background": "#232136",
+    "foreground": "#E0DEF4",
+    "accent": "#C4A7E7"
+  },
+  {
+    "id": "tokyo-night",
+    "name": "Tokyo Night",
+    "type": "dark",
+    "background": "#1A1B26",
+    "foreground": "#C0CAF5",
+    "accent": "#7AA2F7"
+  },
+  {
+    "id": "kanagawa-wave",
+    "name": "Kanagawa Wave",
+    "type": "dark",
+    "background": "#1F1F28",
+    "foreground": "#DCD7BA",
+    "accent": "#7E9CD8"
+  },
+  {
+    "id": "deep-teal",
+    "name": "Deep Teal",
+    "type": "dark",
+    "background": "#082B2D",
+    "foreground": "#DCF8F2",
+    "accent": "#55DBCA"
+  },
+  {
+    "id": "obsidian-mono",
+    "name": "Obsidian Mono",
+    "type": "dark",
+    "background": "#111111",
+    "foreground": "#F4F4F4",
+    "accent": "#E3E3E3"
+  },
+  {
+    "id": "tokyo-night-day",
+    "name": "Tokyo Night Day",
+    "type": "light",
+    "background": "#E1E2E7",
+    "foreground": "#272B48",
+    "accent": "#28508B"
+  },
+  {
+    "id": "everforest-light",
+    "name": "Everforest Light",
+    "type": "light",
+    "background": "#FDF6E3",
+    "foreground": "#35463B",
+    "accent": "#3F5C25"
+  },
+  {
+    "id": "paper-sepia",
+    "name": "Paper Sepia",
+    "type": "light",
+    "background": "#F8F0E0",
+    "foreground": "#3A2B21",
+    "accent": "#815121"
+  },
+  {
+    "id": "glacier",
+    "name": "Glacier",
+    "type": "light",
+    "background": "#F0FAFF",
+    "foreground": "#173A50",
+    "accent": "#145B82"
+  },
+  {
+    "id": "lavender-mist",
+    "name": "Lavender Mist",
+    "type": "light",
+    "background": "#F8F3FF",
+    "foreground": "#32264C",
+    "accent": "#654093"
+  },
+  {
+    "id": "porcelain-mono",
+    "name": "Porcelain Mono",
+    "type": "light",
+    "background": "#FAFAFA",
+    "foreground": "#202020",
+    "accent": "#464646"
   }
 ]
