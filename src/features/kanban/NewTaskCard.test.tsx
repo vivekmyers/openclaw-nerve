@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NewTaskCard } from './NewTaskCard';
@@ -36,6 +36,40 @@ describe('new task agent suggestions', () => {
     expect(screen.getByRole('button', { name: 'ledger' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: /Add/ }));
     expect(onAdd).toHaveBeenCalledWith({ title: 'fix react bug', assignee: 'agent:ledger' }, []);
+  });
+  it('auto-picks by role, never the open chat agent or alphabetical', () => {
+    const onAdd = vi.fn().mockResolvedValue(undefined);
+    render(<NewTaskCard agents={agents} agentId="ledger" onAdd={onAdd} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'fix react bug' } });
+    expect(screen.getByRole('button', { name: 'forge' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzz' } });
+    expect(screen.getByRole('button', { name: 'ledger' })).toHaveAttribute('aria-pressed', 'false');
+  });
+  it('opens with nobody picked, even with a chat open', () => {
+    render(<NewTaskCard agents={agents} agentId="advocate" onAdd={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'All agents' }));
+    for (const id of agents.map((a) => a.id)) expect(screen.getByRole('button', { name: id })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'You' })).toHaveAttribute('aria-pressed', 'false');
+  });
+  it('fills in the routed answer, but never over a manual pick', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ agentId: 'iris', source: 'model', reason: 'figures' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const onAdd = vi.fn().mockResolvedValue(undefined);
+      render(<NewTaskCard agents={agents} onAdd={onAdd} onClose={vi.fn()} />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzz qqq' } });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'iris' })).toHaveAttribute('aria-pressed', 'true'), { timeout: 2000 });
+      expect(screen.getByRole('button', { name: 'iris' })).toHaveAttribute('title', 'Fits the role: figures');
+      expect(fetchMock).toHaveBeenCalledWith('/api/kanban/route', expect.objectContaining({ method: 'POST' }));
+      fireEvent.click(screen.getByRole('button', { name: 'nexus' }));
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'zzz qqq rrr' } });
+      await new Promise((r) => setTimeout(r, 700));
+      expect(screen.getByRole('button', { name: 'nexus' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: /Add/ }));
+      expect(onAdd).toHaveBeenCalledWith({ title: 'zzz qqq rrr', assignee: 'agent:nexus' }, []);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -164,12 +164,13 @@ describe('the board', () => {
 });
 
 describe('a new task', () => {
-  it('starts as a card on top of To do, with the agent of the open chat picked', async () => {
+  it('starts as a card on top of To do, with nobody picked until the words fit a role', async () => {
     const { user } = await open([task('a')]);
     await user.click(screen.getByRole('button', { name: 'New task' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     const form = within(lane('To do')).getByRole('group', { name: 'New task' });
-    expect(within(form).getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(form).getByRole('button', { name: 'Ada' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(within(form).getByRole('button', { name: 'Ada' }));
     await user.click(within(form).getByRole('button', { name: 'High priority' }));
     await user.type(within(form).getByRole('textbox'), 'Write the docs{Enter}');
     await waitFor(() => expect(cards('To do')).toEqual(['Write the docs', 'Task a']));

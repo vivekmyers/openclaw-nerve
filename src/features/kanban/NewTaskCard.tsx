@@ -37,7 +37,7 @@ let kept: Draft | null = null;
 
 interface NewTaskCardProps {
   agents: readonly KnownAgent[];
-  /** The agent whose chat is open is picked at first. */
+  /** The agent whose chat is open. Kept for callers; it never picks who does a new task. */
   agentId?: string | null;
   /** Creates the task, then attaches the images. When it fails, the reason is shown here and the words stay. */
   onAdd: (task: Omit<CreateTaskPayload, 'status'>, images?: readonly File[]) => Promise<void>;
@@ -45,11 +45,12 @@ interface NewTaskCardProps {
 }
 
 /** A new task starts as a card on top of To do: a title, who does it, and whether it is urgent. */
-export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProps) {
+export function NewTaskCard({ agents, onAdd, onClose }: NewTaskCardProps) {
   const changes = useChanges();
   const holders = agents.filter(canHoldTasks);
   const [draft, setDraft] = useState<Draft>(() => kept ?? {
-    title: '', who: holders.some((agent) => agent.id === agentId) ? assigneeValue(agentId ?? '') : '', high: false, images: [],
+    // Nobody until the words say who fits; the open chat never decides
+    title: '', who: '', high: false, images: [],
   });
   const images = useMemo(() => draft.images ?? [], [draft.images]);
   const previews = useMemo(() => images.map((file) => URL.createObjectURL(file)), [images]);
@@ -96,14 +97,13 @@ export function NewTaskCard({ agents, agentId, onAdd, onClose }: NewTaskCardProp
     return () => { clearTimeout(timer); abort.abort(); };
   }, [draft.title, draft.picked, holderIds]);
 
-  const openChatWho = holders.some((agent) => agent.id === agentId) ? assigneeValue(agentId ?? '') : '';
   const change = (next: Partial<Draft>) => {
     const changed = { ...draft, ...next };
     if ('who' in next) changed.picked = true;
     else if (!changed.picked && 'title' in next) {
-      // Role first: the open chat only wins when no role fits the words
+      // Role only: with no fitting role nobody is picked until the server answers
       const match = bestRoleMatch(holders, changed.title);
-      changed.who = match ? assigneeValue(match.id) : openChatWho;
+      changed.who = match ? assigneeValue(match.id) : '';
     }
     kept = changed;
     setDraft(changed);
