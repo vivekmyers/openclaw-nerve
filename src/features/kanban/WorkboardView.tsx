@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronLeft, Network, RefreshCw, SquareKanban } from 'lucide-react';
+import { ChevronLeft, Link, Network, RefreshCw, SquareKanban } from 'lucide-react';
 import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
 import { ToolButton } from '@/components/ui/ToolButton';
 import { WordButton } from '@/components/ui/WordButton';
@@ -206,7 +206,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           <ToolButton pressed={showDone} label="Show completed" onClick={() => setShowDone(!showDone)}
             word={<>Done <span className="min-w-[5ch] tabular-nums">{done}</span></>} />
           <ToolButton icon={Network} pressed={graph} label="Show linked cards as a graph" word="Graph" title={stacked ? undefined : 'Show linked cards as a graph (V)'} aria-keyshortcuts={stacked ? undefined : 'V'} onClick={() => setView(graph ? 'list' : 'graph')} />
-          {triage.canWrite && <ToolButton pressed={triage.enabled} label="Add inferred dependencies to cards in triage" word="Auto-link" onClick={() => triage.setEnabled(!triage.enabled)} />}
+          {triage.canWrite && <ToolButton icon={Link} pressed={triage.enabled} label="Add inferred dependencies to cards in triage" word="Auto-link" onClick={() => triage.setEnabled(!triage.enabled)} />}
           <ToolButton icon={RefreshCw} label="Refresh Workboard" disabled={refreshing || loading || waiting} onClick={refresh} />
         </header>
         <p className="workboard-summary type-small">

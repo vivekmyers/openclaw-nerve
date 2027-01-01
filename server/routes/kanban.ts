@@ -65,6 +65,7 @@ import {
 import { invokeGatewayTool } from '../lib/gateway-client.js';
 import { gatewayRpcCall } from '../lib/gateway-rpc.js';
 import { routeTask } from '../lib/agent-roles.js';
+import { planNewTask } from '../lib/task-plan.js';
 import { listPollSessions } from '../lib/list-poll-sessions.js';
 import { pollDelayMs } from '../lib/gateway-poll.js';
 import { gatewayLacks, gatewayLists, gatewayUnsupportedAction } from '../lib/gateway-support.js';
@@ -1378,6 +1379,7 @@ app.post('/api/kanban/tasks', rateLimitGeneral, async (c) => {
   try {
     const task = await store.createTask(parsed.data);
     const triaged = await triageOnCreate(store, task);
+    schedulePlan(store, triaged ?? task);
     return c.json(triaged ?? task, 201);
   } catch (err) {
     const invalidStatusResponse = handleInvalidTaskStatusError(c, err);
@@ -1754,6 +1756,20 @@ async function readAllKanbanTasks(store: ReturnType<typeof getKanbanStore>): Pro
     offset += page.items.length;
   }
   return items;
+}
+
+/** Link a new card to its prerequisites and split it when it bundles separate work (background). */
+function schedulePlan(store: ReturnType<typeof getKanbanStore>, task: KanbanTask): void {
+  if (process.env.NERVE_TASK_PLAN === 'off') return;
+  void (async () => {
+    try {
+      await planNewTask(store, task, await readAllKanbanTasks(store), {
+        rpc: gatewayRpcCall,
+        modelRef: process.env.NERVE_PLAN_MODEL || process.env.NERVE_ROUTE_MODEL || process.env.NERVE_ATTENTION_SUMMARY_MODEL,
+        agent: process.env.NERVE_ROUTE_AGENT || 'nexus',
+      });
+    } catch (err) { console.warn('[kanban-plan] skipped:', (err as Error)?.message ?? err); }
+  })();
 }
 
 // POST /api/kanban/route — who should do this task, judged from each agent's own role description.
