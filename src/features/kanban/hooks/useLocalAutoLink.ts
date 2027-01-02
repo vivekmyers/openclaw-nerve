@@ -13,23 +13,24 @@ function loadApplied(): Set<string> {
 
 /**
  * Infers dependencies between local Nerve tasks from their text. The graph always shows them
- * dashed; while Auto-link is on (the default) they are written as prerequisites on tasks still in the backlog.
+ * dashed; while Auto-link is on (the default) they are written as prerequisites on tasks not started yet (backlog or to do).
  * Each pair is written once: if someone removes it later it stays removed.
  */
-export function useLocalAutoLink(tasks: readonly KanbanTask[], update: (id: string, payload: UpdateTaskPayload) => Promise<unknown>) {
+export function useLocalAutoLink(tasks: readonly KanbanTask[], update: (id: string, payload: UpdateTaskPayload) => Promise<unknown>, partial: boolean) {
   const [enabled, setEnabledState] = useState(() => localStorage.getItem(ENABLED) !== 'off');
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const deps: InferredDep[] = useMemo(() => inferDeps(localDagCards(tasks)), [tasks]);
 
   useEffect(() => {
-    if (!enabled || busy.current || !deps.length) return;
+    // A filter can make an ambiguous title look unique. Never persist that guess.
+    if (!enabled || partial || busy.current || !deps.length) return;
     const byId = new Map(tasks.map((task) => [task.id, task]));
     const applied = loadApplied();
     const patches = new Map<string, { task: KanbanTask; ids: string[]; fresh: string[] }>();
     for (const dep of deps) {
       const task = byId.get(dep.to), parent = byId.get(dep.from);
-      if (!task || !parent || task.status !== 'backlog' || parent.status === 'done') continue;
+      if (!task || !parent || (task.status !== 'backlog' && task.status !== 'todo') || task.run?.status === 'running' || parent.status === 'done' || parent.status === 'cancelled') continue;
       if (applied.has(dep.from + '>' + dep.to)) continue;
       const patch = patches.get(task.id) ?? { task, ids: [...(task.prerequisiteIds ?? [])], fresh: [] };
       if (patch.ids.includes(dep.from) || patch.ids.length >= 50) continue;
@@ -42,7 +43,10 @@ export function useLocalAutoLink(tasks: readonly KanbanTask[], update: (id: stri
     void (async () => {
       try {
         for (const { task, ids, fresh } of patches.values()) {
-          await update(task.id, { version: task.version, prerequisiteIds: ids });
+          await update(task.id, {
+            version: task.version, creationId: task.creationId ?? null, prerequisiteIds: ids,
+            prerequisiteCreations: fresh.map((id) => ({ id, creationId: byId.get(id)!.creationId ?? null })),
+          });
           for (const from of fresh) applied.add(from + '>' + task.id);
           localStorage.setItem(STORE, JSON.stringify([...applied].slice(-2000)));
         }
@@ -53,7 +57,7 @@ export function useLocalAutoLink(tasks: readonly KanbanTask[], update: (id: stri
         busy.current = false;
       }
     })();
-  }, [enabled, deps, tasks, update]);
+  }, [enabled, partial, deps, tasks, update]);
 
   const setEnabled = (on: boolean) => {
     localStorage.setItem(ENABLED, on ? 'on' : 'off');

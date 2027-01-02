@@ -23,6 +23,49 @@ describe('inferred Workboard dependencies', () => {
     expect(pairs).toEqual(['aaaaaaaa-1111>bbbbbbbb-2222', 'cccccccc-3333>bbbbbbbb-2222']);
   });
 
+  it('matches short full titles in either field and keeps dependency direction', () => {
+    const cards = [
+      card('a', 'Fix API'),
+      card('b', 'Ship after the Fix API lands', { notes: 'This unblocks “QA”.' }),
+      card('c', 'QA'),
+      card('d', 'Docs', { notes: 'Waiting for: Fix API to finish.' }),
+    ];
+    expect(inferDeps(cards)).toEqual([
+      { from: 'a', to: 'b', reason: 'title' },
+      { from: 'b', to: 'c', reason: 'title' },
+      { from: 'a', to: 'd', reason: 'title' },
+    ]);
+  });
+
+  it('uses the longest whole title and never falls back when it is ambiguous', () => {
+    const cards = [
+      card('a', 'Fix API'), card('b', 'Fix API routes'),
+      card('c', 'Ship', { notes: 'Depends on Fix API routes.' }),
+    ];
+    expect(inferDeps(cards)).toEqual([{ from: 'b', to: 'c', reason: 'title' }]);
+    expect(inferDeps([...cards, card('d', 'The fix api routes')])).toEqual([]);
+    expect(inferDeps([cards[0], card('e', 'Ship after Fix APIs')])).toEqual([]);
+  });
+
+  it('ignores incidental mentions, negation, unrelated steps and references across fields', () => {
+    expect(inferDeps([
+      card('1234abcd', 'Review'),
+      card('a', 'API: step 1', { notes: 'After lunch, see #1234abcd. Not blocked by Review.' }),
+      card('b', 'Docs: step 2', { notes: 'After review of the release notes. See Review.' }),
+      card('c', 'Things to do after', { notes: '1234abcd' }),
+    ])).toEqual([]);
+  });
+
+  it('does not close an indirect cycle through existing and suggested links', () => {
+    const cards = [
+      card('a', 'Build app', { notes: 'Blocks Test app' }),
+      card('b', 'Test app', { notes: 'Blocks Ship app' }),
+      card('c', 'Ship app', { parents: [] }),
+    ];
+    cards[0].parents = ['c'];
+    expect(inferDeps(cards)).toEqual([{ from: 'a', to: 'b', reason: 'title' }]);
+  });
+
   it('skips links already on the board and ones that would close a loop', () => {
     const cards = [
       card('aaaaaaaa', 'One', { parents: ['bbbbbbbb'] }),

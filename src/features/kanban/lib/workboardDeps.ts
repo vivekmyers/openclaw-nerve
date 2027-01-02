@@ -7,9 +7,8 @@ export interface InferredDep extends DagEdge {
 }
 
 const STEP = /\b(?:step|phase|part|stage|pass|milestone|wave)\s*#?(\d{1,2})\b|\((\d{1,2})\s*\/\s*\d{1,2}\)|\b(\d{1,2})\s*\/\s*\d{1,2}\b|^\s*(\d{1,2})[.)]\s/i;
-const AFTER = /\b(?:after|depends on|dependent on|blocked by|waits? (?:on|for)|once|requires|needs|following|builds on|follow-?up (?:to|of|on))\b/i;
-const PHRASE = /\b(?:after|depends on|dependent on|blocked by|waits? (?:on|for)|once|requires|needs|following|builds on|follow up (?:to|of|on)|blocks|before|unblocks|prerequisite (?:for|of))\b/gi;
-const BEFORE = /\b(?:blocks|before|unblocks|prerequisite (?:for|of))\b/i;
+// Capture only the phrases where the referring card must finish first.
+const PHRASE = /(?<!-)\b(?:(blocks|before|unblocks|prerequisite (?:for|of))|after|depends on|dependent on|blocked by|wait(?:s|ing)? (?:on|for)|once|requires|needs|following|builds on|follow[- ]?up (?:to|of|on))\b(?!-)/gi;
 
 function stepOf(title: string): number | undefined {
   const m = STEP.exec(title);
@@ -29,12 +28,15 @@ function norm(text: string) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}#/]+/gu, ' ').trim();
 }
 
-/** The nearest dependency phrase in the words just before a mention decides its direction. */
-function direction(before: string): 'after' | 'before' | undefined {
-  const a = [...before.matchAll(new RegExp(AFTER.source, 'gi'))].pop()?.index ?? -1;
-  const b = [...before.matchAll(new RegExp(BEFORE.source, 'gi'))].pop()?.index ?? -1;
-  if (a < 0 && b < 0) return undefined;
-  return b > a ? 'before' : 'after';
+/** Exact ids win (Nerve adds -2, -3, ... on slug collisions). Never guess a shared prefix. */
+function idTarget(cards: readonly WorkboardCard[], token: string) {
+  let prefix: WorkboardCard | null | undefined;
+  for (const card of cards) {
+    const id = card.id.toLowerCase();
+    if (id === token) return card;
+    if (token.length >= 8 && id.startsWith(token)) prefix = prefix === undefined ? card : null;
+  }
+  return prefix;
 }
 
 /**
@@ -54,43 +56,46 @@ export function inferDeps(cards: readonly WorkboardCard[]): InferredDep[] {
     out.push({ from, to, reason });
   };
 
-  const byPrefix = (token: string) => {
-    const hits = cards.filter((c) => c.id === token || (token.length >= 8 && c.id.startsWith(token)));
-    return hits.length === 1 ? hits[0] : undefined;
-  };
-  // Titles indexed by their first three words, with a leading "the" dropped.
+  // Index by the first word: even a two-word title may have trailing prose after it.
   const titled = new Map<string, { card: WorkboardCard; key: string }[]>();
-  for (const c of cards) {
-    const key = norm(c.title).replace(/^the\s+/, '');
-    if (key.length < 12) continue;
-    const head = key.split(' ', 3).join(' ');
-    (titled.get(head) ?? titled.set(head, []).get(head)!).push({ card: c, key });
+  for (const card of cards) {
+    const key = norm(card.title).replace(/^the\s+/, '');
+    if (key.length < 2) continue;
+    const head = key.split(' ', 1)[0];
+    (titled.get(head) ?? titled.set(head, []).get(head)!).push({ card, key });
   }
 
   for (const card of cards) {
-    const text = `${card.title}\n${(card.notes ?? '').slice(0, 6000)}`;
-    // Explicit card ids or id prefixes (8+ hex characters).
-    for (const m of text.matchAll(/(?:^|[^\w-])#?([0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?)\b/gi)) {
-      const target = byPrefix(m[1].toLowerCase());
-      if (!target || target.id === card.id) continue;
-      // A bare mention ("stalled card 1234abcd", "automation (5fad3675)") is not a
-      // dependency; only an id right after a dependency phrase counts.
-      const way = direction(text.slice(Math.max(0, (m.index ?? 0) - 24), m.index));
-      if (way === 'before') add(card.id, target.id, 'mention');
-      else if (way === 'after') add(target.id, card.id, 'mention');
-    }
-    // Another card's full title named right after a dependency phrase. Only the words
-    // following a phrase are compared, so long notes stay cheap.
-    const lower = norm((card.notes ?? '').slice(0, 6000));
-    if (lower) {
-      for (const m of lower.matchAll(PHRASE)) {
-        const way = BEFORE.test(m[0]) && !AFTER.test(m[0]) ? 'before' : 'after';
-        const rest = lower.slice((m.index ?? 0) + m[0].length).replace(/^\s*(?:the\s+)?/, '');
-        for (const other of titled.get(rest.split(' ', 3).join(' ')) ?? []) {
-          if (other.card.id === card.id || !rest.startsWith(other.key)) continue;
-          if (way === 'before') add(card.id, other.card.id, 'title');
-          else add(other.card.id, card.id, 'title');
+    for (const text of [card.title, card.notes?.slice(0, 6000)]) {
+      if (!text) continue;
+      for (const phrase of text.matchAll(PHRASE)) {
+        if (/(?:\bnot|\bnever|\bno longer|n['’]t)\s+$/i.test(text.slice(0, phrase.index))) continue;
+        const rest = text.slice(phrase.index + phrase[0].length).replace(/^[\s:–—"'“‘`*[(]+(?:the\s+)?/i, '');
+        // Match only a direct reference. An ordinary word isn't an id just because
+        // it's the first eight characters of a local slug.
+        const id = /^((?:(?:card|task)\s+)?#?)([a-z0-9]+(?:-[a-z0-9]+)*)(?![\p{L}\p{N}_/-])/iu.exec(rest);
+        let target: WorkboardCard | null | undefined;
+        if (id && (id[1] || id[2].includes('-') || /^[a-f0-9]{8,}$/i.test(id[2]))) {
+          target = idTarget(cards, id[2].toLowerCase());
         }
+        let reason: InferredDep['reason'] = 'mention';
+        if (target === undefined) {
+          reason = 'title';
+          const words = norm(rest);
+          let longest = 0;
+          for (const other of titled.get(words.split(' ', 1)[0]) ?? []) {
+            const { key } = other;
+            if (key.length < longest || !(words === key || words.startsWith(key + ' '))) continue;
+            // "after review of ..." does not name a card called "Review".
+            if (!key.includes(' ') && words !== key && !/^[^\s]+(?:[.,;!?"'”’`)]|\s+(?:lands|finishes|completes|passes)\b)/i.test(rest)) continue;
+            // Prefer the longest full title, but not if two cards share it.
+            target = key.length === longest ? null : other.card;
+            longest = key.length;
+          }
+        }
+        if (!target) continue;
+        if (phrase[1]) add(card.id, target.id, reason);
+        else add(target.id, card.id, reason);
       }
     }
   }
