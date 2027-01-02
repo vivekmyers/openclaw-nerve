@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {
   KanbanStore,
+  canRecoverResult,
   VersionConflictError,
   TaskNotFoundError,
   InvalidTransitionError,
@@ -14,6 +15,9 @@ import {
 } from './kanban-store.js';
 import type { KanbanTask } from './kanban-store.js';
 import { InvalidKanbanAssigneeError } from './kanban-assignee.js';
+import * as openclawConfig from './openclaw-config.js';
+
+const delivered = 'Implemented input validation in server/lib/tasks.ts. Verified: 12 tests passed.';
 
 let store: KanbanStore;
 let tmpDir: string;
@@ -61,6 +65,71 @@ describe('init', () => {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
     expect(raw.meta.schemaVersion).toBe(1);
     expect(raw.tasks).toEqual([]);
+  });
+
+  it('reopens unsupported Done records transitively and persists classifications and audit entries just once', async () => {
+    const template = await createSampleTask({ title: 'Legacy' });
+    const stale = { kind: 'success', reason: 'old classification', at: 20 };
+    const feedback = [{ at: 19, by: 'operator', note: 'Keep the original evidence' }];
+    const base = { ...template, status: 'done', completedAt: 25, outcome: stale, resultAt: 20, result: delivered,
+      run: { sessionKey: 'run', startedAt: 10, endedAt: 20, status: 'done' }, feedback };
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    data.tasks = [
+      { ...base, id: 'grandchild', prerequisiteIds: ['child'] },
+      { ...base, id: 'child', prerequisiteIds: ['failed'] },
+      { ...base, id: 'failed', run: { ...base.run, status: 'error', error: 'Worker failed' } },
+      { ...base, id: 'interim', result: 'I will check the logs.' },
+      { ...base, id: 'empty', result: undefined },
+      { ...base, id: 'corrected', outcome: { ...stale, kind: 'partial', setBy: 'operator', reason: 'Needs a second pass' } },
+      { ...base, id: 'stale', status: 'review', completedAt: undefined, result: 'Not finished.' },
+      { ...base, id: 'valid' },
+      { ...template, id: 'checklist', status: 'done' },
+    ];
+    fs.writeFileSync(filePath, JSON.stringify(data));
+    const reopened = new KanbanStore(filePath);
+    await reopened.init();
+    for (const id of ['failed', 'child', 'grandchild', 'interim', 'empty', 'corrected']) {
+      const task = await reopened.getTask(id);
+      expect(task).toMatchObject({ status: 'review', version: 2, feedback: [feedback[0], { note: expect.stringContaining('Reopened') }] });
+      expect(task.completedAt).toBeUndefined();
+      expect(task.delivery).toBeUndefined();
+    }
+    expect(await reopened.getTask('failed')).toMatchObject({ result: delivered, run: { status: 'error' } });
+    expect(await reopened.getTask('corrected')).toMatchObject({ outcome: { setBy: 'operator', kind: 'partial', reason: 'Needs a second pass' } });
+    expect((await reopened.getTask('stale')).outcome?.kind).not.toBe('success');
+    for (const id of ['valid', 'checklist']) {
+      const task = await reopened.getTask(id);
+      expect(task.status).toBe('done');
+      expect(task.delivery).toBeUndefined();
+    }
+    const auditPath = path.join(tmpDir, 'audit.log');
+    const audit = fs.readFileSync(auditPath, 'utf8');
+    const saved = fs.readFileSync(filePath, 'utf8');
+    expect(audit).toContain('"taskId":"grandchild"');
+    await new KanbanStore(filePath).init();
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(saved);
+    expect(fs.readFileSync(auditPath, 'utf8')).toBe(audit);
+  });
+
+  it('reroutes only untouched automatic catch-all assignments on startup', async () => {
+    await store.updateConfig({ triage: { rules: [
+      { pattern: '.', assignee: 'agent:board-steward' }, { pattern: 'API', assignee: 'agent:forge' },
+    ] } });
+    const inherited = await createSampleTask({ title: 'Inspect API changes', assignee: 'agent:board-steward', labels: ['triage:auto'] });
+    const assigned = await createSampleTask({ title: 'Inspect API reports', assignee: 'agent:board-steward' });
+    const historical = await createSampleTask({ title: 'Inspect API logs', assignee: 'agent:board-steward', labels: ['triage:auto'] });
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    for (const row of [data.tasks[0], data.tasks[2]]) {
+      row.feedback = [{ at: row.createdAt, by: 'agent:nerve-triage', note: 'Nerve triage: auto-assigned via rule /./. Clear the assignee to undo.' }];
+    }
+    data.tasks[2].run = { sessionKey: 'old', status: 'error', startedAt: 1, error: 'Stopped' };
+    fs.writeFileSync(filePath, JSON.stringify(data));
+    await store.init();
+    expect(await store.getTask(inherited.id)).toMatchObject({ assignee: 'agent:forge', status: 'todo', version: 2 });
+    expect(await store.getTask(assigned.id)).toEqual(assigned);
+    expect(await store.getTask(historical.id)).toMatchObject({ assignee: 'agent:board-steward', run: { sessionKey: 'old' } });
+    await store.init();
+    expect((await store.getTask(inherited.id)).version).toBe(2);
   });
 
   it('does not overwrite existing store on re-init', async () => {
@@ -435,7 +504,7 @@ describe('updateTask', () => {
       return store.executeTask(task.id);
     }
 
-    for (const target of ['todo', 'review', 'done'] as const) {
+    for (const target of ['todo', 'review'] as const) {
       it(`ends its run as aborted when moved to ${target}`, async () => {
         const running = await runningTask();
         expect(running.run!.status).toBe('running');
@@ -477,10 +546,10 @@ describe('updateTask', () => {
 
     it('leaves a finished run alone when its card moves', async () => {
       const running = await runningTask();
-      const completed = await store.completeRun(running.id, running.run!.sessionKey, 'done');
+      const completed = await store.completeRun(running.id, running.run!.sessionKey, delivered);
       expect(completed.run!.status).toBe('done');
 
-      const moved = await store.updateTask(completed.id, completed.version, { status: 'done' });
+      const moved = await store.updateTask(completed.id, completed.version, { status: 'backlog' });
       expect(moved.run!.status).toBe('done');
     });
   });
@@ -577,7 +646,7 @@ describe('reorderTask', () => {
       return store.executeTask(task.id);
     }
 
-    for (const target of ['todo', 'review', 'done'] as const) {
+    for (const target of ['todo', 'review'] as const) {
       it(`ends its run as aborted when dragged to ${target}`, async () => {
         const running = await runningTask();
 
@@ -856,7 +925,9 @@ describe('executeTask', () => {
     await expect(store.executeTask('nonexistent')).rejects.toThrow(TaskNotFoundError);
   });
 
-  it('re-computes columnOrder for in-progress column', async () => {
+  it('re-computes columnOrder for in-progress column', async ({ onTestFinished }) => {
+    const capacity = vi.spyOn(openclawConfig, 'getOpenClawMaxConcurrent').mockReturnValue(2);
+    onTestFinished(() => { capacity.mockRestore(); });
     const existing = await createSampleTask({ status: 'todo' });
     // Put an existing task in in-progress
     await store.updateTask(existing.id, existing.version, { status: 'in-progress' });
@@ -967,6 +1038,26 @@ describe('attachRunIdentifiers', () => {
 // ── Approve ──────────────────────────────────────────────────────────
 
 describe('approveTask', () => {
+  it('keeps the originating task as a prerequisite when a create proposal is approved', async () => {
+    const origin = await createSampleTask({ status: 'todo' });
+    const proposal = await store.createProposal({
+      type: 'create', payload: { title: 'Proposed follow-up' }, proposedBy: 'operator', sourceTaskId: origin.id,
+    });
+    expect(proposal).toMatchObject({ status: 'pending', sourceTaskId: origin.id });
+    const { task } = await store.approveProposal(proposal.id);
+    expect(task.prerequisiteIds).toEqual([origin.id]);
+  });
+  it('saves a dependent follow-up exactly once with the reviewed version', async () => {
+    const draft = await createSampleTask({ status: 'todo' });
+    const original = await store.updateTask(draft.id, draft.version, { status: 'review' });
+    const followUp = { title: 'Check the rollout', description: 'Verify the result' };
+    await expect(store.approveTask(original.id, undefined, 'operator', original.version + 1, followUp)).rejects.toThrow(VersionConflictError);
+    expect((await store.listTasks()).items.filter((task) => task.title === followUp.title)).toHaveLength(0);
+    await store.approveTask(original.id, undefined, 'operator', original.version, followUp);
+    await expect(store.approveTask(original.id, undefined, 'operator', original.version, followUp)).rejects.toThrow(VersionConflictError);
+    const children = (await store.listTasks()).items.filter((task) => task.title === followUp.title);
+    expect(children).toEqual([expect.objectContaining({ ...followUp, prerequisiteIds: [original.id] })]);
+  });
   it('moves task from review to done', async () => {
     const task = await createSampleTask({ status: 'todo' });
     await store.updateTask(task.id, task.version, { status: 'review' });
@@ -1061,13 +1152,8 @@ describe('rejectTask', () => {
 
   it('clears run and result on reject', async () => {
     const task = await createSampleTask({ status: 'todo' });
-    // Simulate an executed + completed task in review
-    await store.updateTask(task.id, task.version, {
-      status: 'review',
-      run: { sessionKey: 'test', startedAt: Date.now(), endedAt: Date.now(), status: 'done' },
-      result: 'Some result',
-      resultAt: Date.now(),
-    });
+    const executing = await store.executeTask(task.id);
+    await store.completeRun(task.id, executing.run!.sessionKey, 'Some result');
     const reviewed = await store.getTask(task.id);
 
     const rejected = await store.rejectTask(reviewed.id, 'Redo this');
@@ -1268,7 +1354,172 @@ describe('completeRun', () => {
   });
 });
 
-// ── Reconcile stale runs ─────────────────────────────────────────────
+describe('delivery invariants', () => {
+  async function runToReview(result?: string, title = 'Inspect logs') {
+    const task = await createSampleTask({ title });
+    const run = await store.executeTask(task.id);
+    return store.completeRun(task.id, run.run!.sessionKey, result);
+  }
+
+  it('keeps a running card live when an edit, drag or proposal tries to bypass review', async () => {
+    const task = await createSampleTask();
+    const running = await store.executeTask(task.id);
+    const proposal = {
+      type: 'update', payload: { id: task.id, status: 'done', result: delivered }, proposedBy: 'agent:worker',
+    } as const;
+    await expect(store.updateTask(task.id, running.version, { status: 'done', result: delivered })).rejects.toThrow(InvalidTransitionError);
+    await expect(store.reorderTask(task.id, running.version, 'done', 0)).rejects.toThrow(InvalidTransitionError);
+    const pending = await store.createProposal(proposal);
+    await expect(store.approveProposal(pending.id)).rejects.toThrow(InvalidTransitionError);
+    await store.updateConfig({ proposalPolicy: 'auto' });
+    await expect(store.createProposal(proposal)).rejects.toThrow(InvalidTransitionError);
+    expect(await store.getTask(task.id)).toEqual(running);
+    const finished = await store.completeRun(task.id, running.run!.sessionKey, 'Still working.', undefined, { proposals: [proposal] });
+    expect(finished).toMatchObject({ status: 'review', result: 'Still working.' });
+    expect(await store.listProposals()).toMatchObject([{ status: 'pending', id: pending.id }]);
+    await expect(store.approveTask(task.id, 'Looks great')).rejects.toThrow(InvalidTransitionError);
+    await expect(store.updateTask(task.id, finished.version, { result: delivered })).rejects.toThrow(InvalidTransitionError);
+  });
+
+  it('guards creation, proposal creation and dependency closure even if prerequisites are removed by a combined edit', async () => {
+    const source = await createSampleTask();
+    const prerequisiteIds = [source.id];
+    await expect(createSampleTask({ status: 'done', prerequisiteIds })).rejects.toThrow(InvalidTransitionError);
+    const proposal = await store.createProposal({
+      type: 'create', proposedBy: 'agent:planner', payload: { title: 'Final', status: 'done', prerequisiteIds },
+    });
+    await expect(store.approveProposal(proposal.id)).rejects.toThrow(InvalidTransitionError);
+    const waiting = await createSampleTask({ prerequisiteIds });
+    await expect(store.executeTask(waiting.id)).rejects.toThrow(InvalidTransitionError);
+    await expect(store.updateTask(waiting.id, waiting.version, { prerequisiteIds: [], status: 'done' })).rejects.toThrow(InvalidTransitionError);
+    const review = await store.updateTask(waiting.id, waiting.version, { status: 'review' });
+    await expect(store.approveTask(review.id, delivered)).rejects.toThrow(/prerequisite/i);
+    const done = await store.updateTask(source.id, source.version, { status: 'done' });
+    await expect(store.approveTask(review.id)).rejects.toThrow(/evidence/i);
+    const approved = await store.approveTask(review.id, delivered, 'operator', review.version);
+    expect(approved.delivery).toMatchObject({ method: 'operator', withoutCorrection: false });
+    await store.deleteTask(done.id);
+    expect(await store.getTask(review.id)).toMatchObject({ status: 'review', unresolvedPrerequisiteCount: 1 });
+  });
+
+  it('requires an explicit operator evidence note to correct an unsupported delivery, then preserves the original outcome text', async () => {
+    const review = await runToReview('I could not read the logs.');
+    const corrected = await store.setOutcome(review.id, { version: review.version, kind: 'success' });
+    await expect(store.approveTask(review.id, 'OK')).rejects.toThrow(InvalidTransitionError);
+    await expect(store.approveTask(review.id, delivered, 'agent:worker')).rejects.toThrow(InvalidTransitionError);
+    expect(await store.getTask(review.id)).toMatchObject({ approvalNeedsEvidence: true, approvalBlock: expect.any(String) });
+    const approved = await store.approveTask(review.id, delivered, 'operator', corrected.version);
+    expect(approved.delivery).toMatchObject({ method: 'operator', withoutCorrection: false });
+    await store.init();
+    expect(await store.getTask(review.id)).toMatchObject({ status: 'done', version: approved.version,
+      result: 'I could not read the logs.', outcome: { setBy: 'operator', kind: 'success' }, feedback: [{ note: delivered }] });
+  });
+
+  it('cannot approve a stopped run even with a positive correction', async () => {
+    const task = await createSampleTask();
+    const running = await store.executeTask(task.id);
+    await store.reorderTask(task.id, running.version, 'review', 0);
+    await expect(store.approveTask(task.id, delivered)).rejects.toThrow(/aborted/i);
+  });
+
+  it('records ordinary operator verification and excludes rejected work from first-pass success', async () => {
+    const first = await runToReview(delivered);
+    const approved = await store.approveTask(first.id);
+    expect(approved.delivery).toEqual({ method: 'operator', withoutCorrection: true, verifiedAt: approved.completedAt });
+    const reopened = await store.updateTask(first.id, approved.version, { status: 'review' });
+    expect(reopened.delivery).toBeUndefined();
+    await store.rejectTask(first.id, 'Check the output again');
+    const rerun = await store.executeTask(first.id);
+    await store.completeRun(first.id, rerun.run!.sessionKey, delivered);
+    expect((await store.approveTask(first.id)).delivery).toMatchObject({ method: 'operator', withoutCorrection: false });
+  });
+
+  it('verifies only a matching terminal read against the current board and never a result that proposes changes', async () => {
+    const target = await createSampleTask({ title: 'Release', status: 'done' });
+    const title = `Check Kanban task status: ${target.id}`;
+    const result = `Verified Kanban task ${target.id}: done`;
+    const checked = await runToReview(result, title);
+    expect(checked).toMatchObject({ status: 'done', delivery: { verifiedAt: checked.completedAt, method: 'automatic', withoutCorrection: true } });
+    expect(checked.reviewAt).toBeUndefined();
+    const task = await createSampleTask({ title });
+    const run = await store.executeTask(task.id);
+    const proposed = await store.completeRun(task.id, run.run!.sessionKey, result, undefined, {
+      proposals: [{ type: 'create', proposedBy: 'agent:worker', payload: { title: 'Follow-up' } }],
+    });
+    expect(proposed.status).toBe('review');
+    const recovery = await createSampleTask({ title });
+    const original = await store.executeTask(recovery.id);
+    const readOnly = await store.completeRun(recovery.id, original.run!.sessionKey, result, undefined, { readOnly: true });
+    expect(readOnly.status).toBe('review');
+    await store.updateTask(target.id, target.version, { status: 'todo' });
+    expect((await runToReview(result, title)).status).toBe('review');
+    await store.init();
+    expect((await store.getTask(checked.id)).delivery).toEqual(checked.delivery);
+  });
+
+  it('serializes manual reservations and ignores late execution confirmations', async () => {
+    await store.updateConfig({ maxConcurrentRuns: 1, perAgentFreeRun: true });
+    const a = await createSampleTask({ assignee: 'agent:worker' });
+    const b = await createSampleTask({ assignee: 'agent:reviewer' });
+    const results = await Promise.allSettled([store.executeTask(a.id), store.executeTask(b.id)]);
+    expect(results.filter(result => result.status === 'rejected').map(result => result.reason)).toEqual([expect.any(InvalidTransitionError)]);
+    const [running] = await store.runningTasks();
+    expect(running.run?.phase).toBe('queued');
+    const key = running.run!.sessionKey;
+    await store.confirmExecution(running.id, 'old-run');
+    expect((await store.getTask(running.id)).run?.phase).toBe('queued');
+    await store.confirmExecution(running.id, key);
+    expect((await store.listTasks({ status: ['in-progress'] })).items[0].run?.phase).toBe('executing');
+    const stopped = await store.abortTask(running.id);
+    await store.markStopUnconfirmed(stopped.id, key, 'Agent may still be working');
+    const current = await store.getTask(stopped.id);
+    await expect(store.executeTask(current.id, { version: current.version, reviewedVersion: null }, 'operator')).rejects.toThrow(InvalidTransitionError);
+    await expect(store.executeTask(current.id, { version: current.version }, 'agent:worker')).rejects.toThrow(InvalidTransitionError);
+    await store.executeTask(current.id, { version: current.version }, 'operator');
+    await store.confirmExecution(current.id, key);
+    expect((await store.getTask(current.id)).run?.phase).toBe('queued');
+  });
+
+  it('protects automatic retry with task and run CAS, original evidence, current admission and read-only scope', async () => {
+    const result = 'I could not read the logs.';
+    const review = await runToReview(result);
+    const request = { version: review.version, sessionKey: review.run!.sessionKey, action: 'reassigned',
+      attempt: 1, assignee: 'agent:worker', note: 'Read with the alternate agent' } as const;
+    await expect(store.retryAfterOutcome(review.id, { ...request, sessionKey: 'old' })).rejects.toThrow(VersionConflictError);
+    const held = await store.updateTask(review.id, review.version, { labels: ['hold'] });
+    await expect(store.retryAfterOutcome(review.id, request)).rejects.toThrow(VersionConflictError);
+    await expect(store.retryAfterOutcome(review.id, { ...request, version: held.version })).rejects.toThrow(InvalidTransitionError);
+    const ready = await store.updateTask(review.id, held.version, { labels: [] });
+    const queued = await store.retryAfterOutcome(review.id, { ...request, version: ready.version });
+    expect(queued).toMatchObject({ status: 'todo', feedback: [{ result }], outcome: { attempt: 1 } });
+    await expect(store.retryAfterOutcome(review.id, { ...request, version: ready.version })).rejects.toThrow(VersionConflictError);
+    const unsafe = await runToReview(result, 'Send the invoice');
+    await expect(store.retryAfterOutcome(unsafe.id, { ...request, version: unsafe.version, sessionKey: unsafe.run!.sessionKey })).rejects.toThrow(InvalidTransitionError);
+  });
+
+  it('recovers only the original interrupted run, without replaying proposals or adding an attempt', async () => {
+    const task = await createSampleTask();
+    const run = await store.executeTask(task.id);
+    const key = run.run!.sessionKey;
+    const ids = { runId: 'gateway', childSessionKey: 'agent:worker:child' };
+    await store.attachRunIdentifiers(task.id, key, ids);
+    const interrupted = await store.completeRun(task.id, key, undefined, 'Gateway stopped', { ...ids, resultUnavailable: true });
+    expect(interrupted.status).toBe('review');
+    expect(canRecoverResult(interrupted)).toBe(true);
+    expect(await store.runningTasks({ includeRecovery: true })).toMatchObject([{ id: task.id }]);
+    await expect(store.approveTask(task.id, delivered)).rejects.toThrow(InvalidTransitionError);
+    const options = { ...ids, retryVersion: interrupted.version };
+    await expect(store.completeRun(task.id, key, delivered, undefined, { ...options, retryVersion: run.version })).rejects.toThrow(InvalidTransitionError);
+    await expect(store.completeRun(task.id, key, delivered, undefined, { ...options, runId: 'different' })).rejects.toThrow(InvalidTransitionError);
+    const saved = await store.completeRun(task.id, key, delivered, undefined, { ...options,
+      proposals: [{ type: 'create', proposedBy: 'agent:worker', payload: { title: 'Untrusted marker' } }],
+    });
+    expect(saved).toMatchObject({ status: 'review', result: delivered, outcomeHistory: [{ kind: 'success' }] });
+    expect(saved.run?.resultUnavailable).toBeUndefined();
+    expect(await store.listProposals()).toEqual([]);
+    expect(canRecoverResult(saved)).toBe(false);
+  });
+});
 
 // ── Full workflow (execute → complete → approve) ─────────────────────
 
@@ -1281,7 +1532,7 @@ describe('full workflow', () => {
     expect(executed.status).toBe('in-progress');
 
     // Complete run
-    const completed = await store.completeRun(executed.id, executed.run!.sessionKey, 'Done!');
+    const completed = await store.completeRun(executed.id, executed.run!.sessionKey, delivered);
     expect(completed.status).toBe('review');
 
     // Approve
@@ -1394,6 +1645,7 @@ describe('approveProposal', () => {
     expect(approved.resolvedBy).toBe('operator');
     expect(approved.resolvedAt).toBeGreaterThan(0);
     expect(approved.resultTaskId).toBe(task.id);
+    expect(approved.resultCreationId).toBe(task.creationId);
     expect(approved.version).toBe(2);
 
     // Task actually exists in the store
@@ -1431,12 +1683,12 @@ describe('approveProposal', () => {
       const running = await runningTask();
       const proposal = await store.createProposal({
         type: 'update',
-        payload: { id: running.id, status: 'done' },
+        payload: { id: running.id, status: 'review' },
         proposedBy: 'agent:codex',
       });
 
       const { task, previous } = await store.approveProposal(proposal.id);
-      expect(task.status).toBe('done');
+      expect(task.status).toBe('review');
       expect(task.run!.status).toBe('aborted');
       expect(task.run!.endedAt).toBe(task.updatedAt);
       // The route compares this with the result to know the run just ended.

@@ -10,7 +10,7 @@
  * @module
  */
 
-import { operatorApprovedIds, candidates, dispatcher } from './kanban-dispatch.js';
+import { admissionBlock, operatorApprovedIds, candidates, dispatcher } from './kanban-dispatch.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,8 +19,11 @@ import { fileURLToPath } from 'node:url';
 import { canonicalizeKanbanAssignee, InvalidKanbanAssigneeError } from './kanban-assignee.js';
 import { createMutex } from './mutex.js';
 import type { TaskAttachment } from './kanban-attachments.js';
-import { createTriageOf, TRIAGE_ACTOR } from './kanban-triage.js';
+import { createTriageOf, rerouteSteward, TRIAGE_ACTOR } from './kanban-triage.js';
+import { automaticEvidence, triageProposals } from './kanban-review.js';
 import type { KanbanTriageConfig, TriageLabelRecord } from './kanban-triage.js';
+import { classifyTaskOutcome, hasDeliveryEvidence, safeToRetry, resolveOutcomeHandling, DEFAULT_OUTCOME_HANDLING } from './kanban-outcome.js';
+import type { OutcomeHandlingPatch, OutcomeRecord, TaskOutcome, TaskOutcomeKind } from './kanban-outcome.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -129,6 +132,7 @@ export interface TaskFeedback {
 
 export interface TaskRunLink {
   sessionKey: string;
+  phase?: 'queued' | 'executing';
   /** The actual launch root, independent of later assignee or gateway default changes. */
   parentSessionKey?: string;
   /** The worker finished, but its result could not be read. Retry only reads history. */
@@ -172,6 +176,7 @@ function abortRunOnLeave(task: KanbanTask, previous: TaskStatus, now: number): v
   if (task.status === previous || task.status === 'in-progress') return;
   if (task.run?.status !== 'running') return;
   task.run = { ...task.run, status: 'aborted', endedAt: now };
+  delete task.run.phase;
 }
 
 export interface KanbanTask {
@@ -191,6 +196,10 @@ export interface KanbanTask {
   assignee?: TaskActor;
   labels: string[];
   columnOrder: number;
+  delivery?: { verifiedAt: number; method: 'operator' | 'automatic'; withoutCorrection: boolean };
+  approvalBlock?: string;
+  approvalNeedsEvidence?: boolean;
+  unresolvedPrerequisiteCount?: number;
   run?: TaskRunLink;
   result?: string;
   resultAt?: number;
@@ -207,6 +216,10 @@ export interface KanbanTask {
   feedback: TaskFeedback[];
   /** Written by the triage sweep only, so it can tell when the operator undid one of its duplicate labels. */
   triageLabels?: TriageLabelRecord;
+  /** Classification of the latest completed run (success, partial, failure, refusal, no-result). */
+  outcome?: TaskOutcome;
+  /** Every completed run's classification on this card, kept for learning which agent/model succeeds. */
+  outcomeHistory?: OutcomeRecord[];
 }
 
 import type { KanbanAgentGuidanceConfig } from './kanban-guidance.js';
@@ -224,11 +237,15 @@ export interface KanbanBoardConfig {
   proposalPolicy: 'confirm' | 'auto';
   /** Most cards that may sit in In Progress with a run going at once; the auto-dispatcher fills up to this. */
   maxConcurrentRuns?: number;
+  /** Legacy board preference; never expands the global limit. */
+  perAgentFreeRun?: boolean;
   defaultModel?: string;
   defaultThinking?: string;
   triage?: KanbanTriageConfig;
   /** Proposal guidance injected into agent prompts (see kanban-guidance.ts). */
   agentGuidance?: Partial<KanbanAgentGuidanceConfig>;
+  /** What happens after a completed run is classified (see kanban-outcome.ts). */
+  outcomeHandling?: OutcomeHandlingPatch;
 }
 
 // ── Proposals ────────────────────────────────────────────────────────
@@ -236,6 +253,7 @@ export interface KanbanBoardConfig {
 export type ProposalStatus = 'pending' | 'approved' | 'rejected';
 
 export interface KanbanProposal {
+  sourceTaskId?: string;
   id: string;
   type: 'create' | 'update';
   payload: Record<string, unknown>;
@@ -248,9 +266,11 @@ export interface KanbanProposal {
   resolvedBy?: TaskActor;
   reason?: string;
   resultTaskId?: string;
+  resultCreationId?: string;
 }
 
 export interface CreateProposalInput {
+  sourceTaskId?: string;
   type: 'create' | 'update';
   payload: Record<string, unknown>;
   sourceSessionKey?: string;
@@ -450,7 +470,9 @@ const DEFAULT_CONFIG: KanbanBoardConfig = {
     priority: 'normal',
   },
   proposalPolicy: 'confirm',
-  maxConcurrentRuns: 3,
+  maxConcurrentRuns: 6,
+  perAgentFreeRun: true,
+  outcomeHandling: structuredClone(DEFAULT_OUTCOME_HANDLING),
 };
 
 function emptyStore(): StoreData {
@@ -466,7 +488,7 @@ function emptyStore(): StoreData {
 
 export type AuditAction = 'create' | 'update' | 'delete' | 'reorder' | 'config_update'
   | 'execute' | 'start_failed' | 'approve' | 'reject' | 'abort' | 'complete_run'
-  | 'proposal_create' | 'proposal_approve' | 'proposal_reject';
+  | 'proposal_create' | 'proposal_approve' | 'proposal_reject' | 'outcome_retry' | 'outcome_set' | 'reconcile';
 
 interface AuditEntry {
   ts: number;
@@ -476,13 +498,211 @@ interface AuditEntry {
   detail?: string;
 }
 
+function needsDelivery(task: KanbanTask): boolean {
+  return Boolean(task.run || task.delivery || task.outcome || task.outcomeHistory?.length || task.result !== undefined
+    || task.resultAt !== undefined || task.prerequisiteIds?.length || task.sourceSessionKey
+    || task.createdBy?.startsWith('agent:') || task.assignee?.startsWith('agent:') || task.labels?.includes('auto-run'));
+}
+
+function runBlock(task: KanbanTask): string | undefined {
+  const run = task.run;
+  if (run?.resultUnavailable) return 'Recover the original result before approving this task.';
+  if (run && (run.status !== 'done' || run.error)) return `The run is ${run.status}. A successful terminal run is required.`;
+}
+
+function evidenceBlock(task: KanbanTask): string | undefined {
+  if (!needsDelivery(task)) return;
+  if (task.outcome?.kind === 'success') {
+    if (hasDeliveryEvidence(task.result)) return;
+    if (task.outcome.setBy === 'operator' && task.outcome.reason.startsWith('corrected by you: ')
+      && hasDeliveryEvidence(task.outcome.reason.slice('corrected by you: '.length))) return;
+    const { delivery } = task;
+    if (delivery?.method === 'operator' && !delivery.withoutCorrection && task.outcome.setBy === 'operator'
+      && task.feedback.some(f => f.by === 'operator' && f.at === delivery.verifiedAt && hasDeliveryEvidence(f.note))) return;
+  }
+  return 'Delivery is not verified. Provide specific evidence of completed work or send the task back.';
+}
+
+function approvalState(task: KanbanTask, done?: Set<string>) {
+  const missing = task.prerequisiteIds?.filter(id => !done?.has(id));
+  const state: Pick<KanbanTask, 'approvalBlock' | 'approvalNeedsEvidence' | 'unresolvedPrerequisiteCount'> = {};
+  if (missing && task.prerequisiteIds?.length) state.unresolvedPrerequisiteCount = missing.length;
+  if (task.status === 'review') {
+    const blocked = missing?.length ? `Unfinished prerequisites: ${missing.join(', ')}.` : runBlock(task);
+    if (blocked) state.approvalBlock = blocked;
+    else {
+      const evidence = evidenceBlock(task);
+      if (evidence) {
+        state.approvalBlock = evidence;
+        state.approvalNeedsEvidence = true;
+      }
+    }
+  }
+  return state;
+}
+
+function recordDelivery(task: KanbanTask, method: 'operator' | 'automatic', now: number) {
+  task.delivery = {
+    verifiedAt: now,
+    method,
+    withoutCorrection: Boolean(task.run && !task.outcome?.setBy && !task.outcome?.correctedFrom && !task.outcome?.attempt
+      && task.outcomeHistory?.length === 1 && task.outcomeHistory[0].kind === 'success'
+      && task.feedback.every(f => f.by === TRIAGE_ACTOR && !f.result)),
+  };
+}
+
+function previousResult(task: KanbanTask): Pick<TaskFeedback, 'result'> {
+  const result = task.result?.trim();
+  if (!result) return {};
+  return { result: result.length > FEEDBACK_RESULT_MAX_CHARS ? `${result.slice(0, FEEDBACK_RESULT_MAX_CHARS)}\n\n[truncated]` : result };
+}
+
+function classifyStoredResult(task: KanbanTask, config: KanbanBoardConfig): boolean {
+  if (task.status !== 'review' && task.status !== 'done') return false;
+  if ((!task.run && task.result === undefined && task.resultAt === undefined && !task.outcome)
+    || task.outcome?.setBy || task.outcome?.action) return false;
+  const classified = classifyTaskOutcome({
+    result: task.result,
+    error: task.run?.status === 'error' ? task.run.error || 'Run failed' : task.run?.error,
+    resultUnavailable: task.run?.resultUnavailable,
+  });
+  const before = task.outcome;
+  if (before?.kind === classified.kind && (before.reason === classified.reason || task.delivery?.method === 'automatic')) return false;
+  const at = before?.at ?? task.resultAt ?? task.run?.endedAt ?? task.updatedAt;
+  task.outcome = { ...before, ...classified, at };
+  const history = task.outcomeHistory ??= [];
+  const last = history.at(-1);
+  if (last && (before || last.at === at)) last.kind = classified.kind;
+  else if (task.run || task.result !== undefined || task.resultAt !== undefined) {
+    history.push({ at, kind: classified.kind, assignee: task.assignee, model: task.model ?? config.defaultModel });
+  }
+  return true;
+}
+
+/** Only independently supported roots and their fully resolved descendants count, even on a cyclic legacy board. */
+function supportedDoneIds(tasks: KanbanTask[]): Set<string> {
+  const resolved = new Set<string>();
+  const waiting = new Map<string, KanbanTask[]>();
+  const remaining = new Map<string, number>();
+  for (const task of tasks) {
+    if (task.status !== 'done' || runBlock(task) || evidenceBlock(task)) continue;
+    if (!task.prerequisiteIds?.length) resolved.add(task.id);
+    else {
+      remaining.set(task.id, task.prerequisiteIds.length);
+      for (const id of task.prerequisiteIds) {
+        const children = waiting.get(id);
+        if (children) children.push(task);
+        else waiting.set(id, [task]);
+      }
+    }
+  }
+  for (const id of resolved) {
+    for (const child of waiting.get(id) ?? []) {
+      const count = remaining.get(child.id)! - 1;
+      remaining.set(child.id, count);
+      if (!count) resolved.add(child.id);
+    }
+  }
+  return resolved;
+}
+
+function validateEdit(data: StoreData, task: KanbanTask, before?: KanbanTask, operator = true) {
+  const from = before?.status ?? data.config.defaults.status;
+  if (task.status === 'done') {
+    if (from !== 'done' || !before) {
+      if (!operator || needsDelivery(task) || (before && needsDelivery(before))) {
+        throw new InvalidTransitionError(from, 'done', 'Move this task to review and approve verified delivery with all prerequisites complete.');
+      }
+    } else if (task.result !== before.result || task.resultAt !== before.resultAt
+      || task.prerequisiteIds !== before.prerequisiteIds || (needsDelivery(task) && !needsDelivery(before))) {
+      throw new InvalidTransitionError(from, 'review', 'Reopen this task before changing its delivery evidence or prerequisites.');
+    }
+  } else {
+    delete task.delivery;
+  }
+  if (before) {
+    if (before.run && (before.result !== task.result || before.resultAt !== task.resultAt)) {
+      throw new InvalidTransitionError(from, task.status, 'Run identity and original results can only be changed by the run workflow.');
+    }
+    stampCompletion(task, from, task.updatedAt);
+    stampReview(task, before, task.updatedAt);
+    abortRunOnLeave(task, from, task.updatedAt);
+  }
+  classifyStoredResult(task, data.config);
+}
+
+function proposalPrerequisites(data: StoreData, id: string, value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every(link => typeof link === 'string')) {
+    throw new InvalidPrerequisiteError('Choose a list of prerequisite IDs.');
+  }
+  validatePrerequisites(data.tasks, id, value);
+  return value.slice();
+}
+
+export function canRecoverResult(task: KanbanTask): boolean {
+  const { run, outcome, status } = task;
+  if (!run || !['todo', 'backlog', 'review'].includes(status) || outcome?.setBy || outcome?.action
+    || run.status === 'aborted' || run.status === 'running' || run.sessionKey.startsWith('kanban-not-started:')) return false;
+  if (run.resultUnavailable) return true;
+  if (run.status === 'done') return status === 'review' && outcome?.kind === 'no-result';
+  if (!run.childSessionKey && !run.sessionId && !run.runId && run.error?.startsWith('Spawn failed:')) return false;
+  return Boolean(run.childSessionKey || run.sessionId || run.runId || /\b(?:stop(?:ped)?|interrupt(?:ed)?|timed?[ -]?out|killed|aborted|failed|lost)\b/i.test(run.error ?? ''));
+}
+
+function requireAdmission(data: StoreData, task: KanbanTask) {
+  const reason = admissionBlock(data.tasks, task, data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns!);
+  if (reason) throw new InvalidTransitionError(task.status, 'in-progress', reason);
+}
+
+function requireOutcome(task: KanbanTask, expected: { version: number; sessionKey: string }) {
+  if (task.version !== expected.version || !task.run || task.run.sessionKey !== expected.sessionKey) {
+    throw new VersionConflictError(task.version, task);
+  }
+  if (task.status !== 'review' || runBlock(task) || !task.outcome || task.outcome.setBy || task.outcome.action || task.outcome.kind === 'success') {
+    throw new InvalidTransitionError(task.status, 'todo', 'This run is not awaiting outcome handling.');
+  }
+  return task.outcome;
+}
+
 // ── Store class ──────────────────────────────────────────────────────
+
+// One writer per board file: instances in this process share a mutex, and other processes
+// (an old and a new server overlapping during a restart) are excluded by an O_EXCL lock file.
+const FILE_MUTEXES = new Map<string, ReturnType<typeof createMutex>>();
+const LOCK_STALE_MS = 30_000;
+async function acquireFileLock(lockPath: string): Promise<() => Promise<void>> {
+  await fs.promises.mkdir(path.dirname(lockPath), { recursive: true });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const handle = await fs.promises.open(lockPath, 'wx');
+      await handle.writeFile(`${process.pid} ${Date.now()}`);
+      await handle.close();
+      return () => fs.promises.rm(lockPath, { force: true });
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      const stat = await fs.promises.stat(lockPath).catch(() => undefined);
+      if (stat && Date.now() - stat.mtimeMs > LOCK_STALE_MS) { await fs.promises.rm(lockPath, { force: true }); continue; }
+      if (attempt > 2000) throw new Error(`Kanban store lock busy: ${lockPath}`);
+      await new Promise((r) => setTimeout(r, 5 + Math.random() * 10));
+    }
+  }
+}
+function fileLocked(filePath: string): ReturnType<typeof createMutex> {
+  let mutex = FILE_MUTEXES.get(filePath);
+  if (!mutex) FILE_MUTEXES.set(filePath, mutex = createMutex());
+  const inProcess = mutex;
+  return (async <T>(fn: () => Promise<T>): Promise<T> => inProcess(async () => {
+    const release = await acquireFileLock(`${filePath}.lock`);
+    try { return await fn(); } finally { await release(); }
+  })) as ReturnType<typeof createMutex>;
+}
 
 export class KanbanStore {
   private readonly filePath: string;
   private readonly auditPath: string;
   private readonly withLock: ReturnType<typeof createMutex>;
   private readonly legacyCandidatePaths: string[];
+  private initialized = false;
   // Only list reads share this snapshot. Mutations always read a private copy under the lock.
   private snapshot?: { stamp: string; revision: string; data: StoreData };
 
@@ -499,7 +719,7 @@ export class KanbanStore {
           path.join(projectRoot, 'server-dist', 'data', 'kanban', 'tasks.json'),
           path.join(projectRoot, 'server', 'data', 'kanban', 'tasks.json'),
         ];
-    this.withLock = createMutex();
+    this.withLock = fileLocked(path.resolve(this.filePath));
   }
 
   // ── Low-level I/O ────────────────────────────────────────────────
@@ -583,8 +803,11 @@ export class KanbanStore {
     delete legacyConfig.reviewRequired;
     delete legacyConfig.allowDoneDragBypass;
     delete legacyConfig.quickViewLimit;
+    data.config.outcomeHandling = resolveOutcomeHandling(data.config.outcomeHandling);
     data.tasks = data.tasks.map((task) => {
       const childSessionKey = task.run?.childSessionKey ?? task.run?.sessionId;
+      task.feedback ??= [];
+      task.labels ??= [];
       return {
         ...task,
         status: normalizeTaskStatus(task.status, configuredStatuses),
@@ -661,27 +884,76 @@ export class KanbanStore {
 
   // ── Public API ───────────────────────────────────────────────────
 
-  /** Initialise the store file if it doesn't exist. */
-  async init(): Promise<void> {
-    await this.withLock(async () => {
-      try {
-        await fs.promises.access(this.filePath);
-        return;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-        // canonical store missing, continue
+  private async reconcile(data: StoreData, startup: boolean) {
+    const now = Date.now();
+    const changes = new Map<KanbanTask, string>();
+    if (startup) {
+      for (const task of data.tasks) {
+        if (classifyStoredResult(task, data.config)) changes.set(task, `classified ${task.outcome!.kind}`);
       }
+    }
+    const supported = supportedDoneIds(data.tasks);
+    if (startup) {
+      const approved = operatorApprovedIds(data.proposals, data.tasks);
+      for (const task of data.tasks) {
+        if (task.run || task.delivery || task.result !== undefined || task.resultAt !== undefined || task.outcome || task.outcomeHistory?.length
+          || task.status !== 'todo' || task.prerequisiteIds?.some(id => !supported.has(id))) continue;
+        const assignee = rerouteSteward(task, data.tasks, data.config, approved);
+        if (!assignee || assignee === task.assignee) continue;
+        changes.set(task, `rerouted ${task.assignee} to ${assignee}`);
+        task.assignee = assignee;
+        task.feedback.push({ at: now, by: TRIAGE_ACTOR, note: `Nerve triage: auto-assigned via rule for ${assignee}. Clear the assignee to undo.` });
+      }
+    }
+    let order = data.tasks.reduce((max, task) => task.status === 'review' ? Math.max(max, task.columnOrder ?? -1) : max, -1);
+    for (const task of data.tasks) {
+      if (task.status !== 'done' || supported.has(task.id)) continue;
+      const missing = task.prerequisiteIds?.filter(id => !supported.has(id));
+      const reason = missing?.length ? `Unfinished prerequisites: ${missing.join(', ')}.` : runBlock(task) ?? evidenceBlock(task);
+      task.status = 'review';
+      task.reviewAt = now;
+      task.columnOrder = ++order;
+      delete task.completedAt;
+      delete task.delivery;
+      task.feedback.push({ at: now, by: 'agent:nerve-outcome', note: `Reopened for review. ${reason}` });
+      changes.set(task, `reopened for review: ${reason}`);
+    }
+    if (startup && !changes.size) return;
+    for (const task of changes.keys()) {
+      task.version = (task.version ?? 0) + 1;
+      task.updatedAt = now;
+    }
+    await this.writeRaw(data);
+    for (const [task, detail] of changes) {
+      await this.audit({ ts: now, action: 'reconcile', taskId: task.id, detail });
+    }
+  }
 
-      const migrated = await this.migrateLegacyStoreIfNeeded();
-      if (!migrated) {
-        await this.writeRaw(emptyStore());
-      }
-    });
+  private async saveEdits(data: StoreData, invalidatesDone: boolean) {
+    if (invalidatesDone) await this.reconcile(data, false);
+    else await this.writeRaw(data);
+  }
+
+  private async initializeUnlocked() {
+    try {
+      await fs.promises.access(this.filePath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      if (!await this.migrateLegacyStoreIfNeeded()) await this.writeRaw(emptyStore());
+    }
+    await this.reconcile(await this.readRaw(), true);
+    this.initialized = true;
+  }
+
+  async init(): Promise<void> {
+    await this.withLock(() => this.initializeUnlocked());
   }
 
   private async withStore<T>(fn: () => Promise<T>): Promise<T> {
-    await this.init();
-    return this.withLock(fn);
+    return this.withLock(async () => {
+      if (!this.initialized) await this.initializeUnlocked();
+      return fn();
+    });
   }
 
   // ── Tasks: List ──────────────────────────────────────────────────
@@ -695,14 +967,15 @@ export class KanbanStore {
     return this.withStore(async () => {
       const { data } = await this.readSnapshot();
       const maxConcurrentRuns = data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns;
-      return candidates(data.tasks, since, Date.now(), maxConcurrentRuns, operatorApprovedIds(data.proposals));
+      return candidates(data.tasks, since, Date.now(), maxConcurrentRuns, operatorApprovedIds(data.proposals, data.tasks), data.config.perAgentFreeRun ?? DEFAULT_CONFIG.perAgentFreeRun);
     });
   }
 
-  async runningTasks(): Promise<KanbanTask[]> {
+  async runningTasks(options: { includeRecovery?: boolean } = {}): Promise<KanbanTask[]> {
     return this.withStore(async () => {
       const { data } = await this.readSnapshot();
-      return structuredClone(data.tasks.filter(task => task.status === 'in-progress' && task.run?.status === 'running'));
+      return structuredClone(data.tasks.filter(task => (task.status === 'in-progress' && task.run?.status === 'running')
+        || (options.includeRecovery && canRecoverResult(task))));
     });
   }
 
@@ -761,22 +1034,12 @@ export class KanbanStore {
         : 0;
       const limit = Math.min(Math.max(rawLimit, 1), MAX_LIMIT);
       const offset = Math.max(rawOffset, 0);
-      const items: (KanbanTask & { unresolvedPrerequisiteCount?: number })[] = tasks.slice(offset, offset + limit);
-      // A filtered page can omit a prerequisite. Use the complete board at this revision.
-      if (items.some(t => t.prerequisiteIds?.length)) {
-        const done = new Set(data.tasks.filter(t => t.status === 'done').map(t => t.id));
-        for (let i = 0; i < items.length; i++) {
-          const task = items[i];
-          if (task.prerequisiteIds?.length) {
-            items[i] = {
-              ...task,
-              unresolvedPrerequisiteCount: task.prerequisiteIds.filter(key => !done.has(key)).length,
-            };
-          }
-        }
+      const items = structuredClone(tasks.slice(offset, offset + limit));
+      const done = items.some(task => task.prerequisiteIds?.length) ? supportedDoneIds(data.tasks) : undefined;
+      for (const task of items) {
+        if (task.status === 'review' || task.prerequisiteIds?.length) Object.assign(task, approvalState(task, done));
       }
-
-      return { revision, config: structuredClone(data.config), result: { items: structuredClone(items), total, limit, offset, hasMore: offset + limit < total } };
+      return { revision, config: structuredClone(data.config), result: { items, total, limit, offset, hasMore: offset + limit < total } };
     });
   }
 
@@ -787,6 +1050,9 @@ export class KanbanStore {
       const data = await this.readRaw();
       const task = data.tasks.find((t) => t.id === id);
       if (!task) throw new TaskNotFoundError(id);
+      if (task.status === 'review' || task.prerequisiteIds?.length) {
+        Object.assign(task, approvalState(task, task.prerequisiteIds?.length ? supportedDoneIds(data.tasks) : undefined));
+      }
       return task;
     });
   }
@@ -855,6 +1121,7 @@ export class KanbanStore {
         task.prerequisiteIds = input.prerequisiteIds.slice();
         validatePrerequisites(data.tasks, task.id, task.prerequisiteIds);
       }
+      validateEdit(data, task, undefined, input.createdBy === 'operator');
       data.tasks.push(task);
       await this.writeRaw(data);
       await this.audit({ ts: now, action: 'create', taskId: task.id, actor: input.createdBy });
@@ -883,7 +1150,6 @@ export class KanbanStore {
         | 'actualMin'
         | 'result'
         | 'resultAt'
-        | 'run'
         | 'feedback'
         | 'triageLabels'
         | 'prerequisiteIds'
@@ -912,6 +1178,9 @@ export class KanbanStore {
 
       // Apply patch
       const normalizedPatch = { ...patch };
+      if ('run' in patch || 'outcome' in patch || 'outcomeHistory' in patch || 'delivery' in patch) {
+        throw new InvalidTransitionError(task.status, task.status, 'Run and delivery records belong to the run workflow.');
+      }
       if (patch.prerequisiteIds !== undefined) {
         normalizedPatch.prerequisiteIds = patch.prerequisiteIds.slice();
         validatePrerequisites(data.tasks, id, normalizedPatch.prerequisiteIds);
@@ -947,12 +1216,10 @@ export class KanbanStore {
           .reduce((max, t) => Math.max(max, t.columnOrder), -1);
         updated.columnOrder = maxOrder + 1;
       }
-      stampCompletion(updated, task.status, now);
-      stampReview(updated, task, now);
-      abortRunOnLeave(updated, task.status, now);
+      validateEdit(data, updated, task, !actor || actor === 'operator');
 
       data.tasks[idx] = updated;
-      await this.writeRaw(data);
+      await this.saveEdits(data, task.status === 'done' && (updated.status !== 'done' || task.feedback !== updated.feedback));
       await this.audit({
         ts: now,
         action: 'update',
@@ -1015,7 +1282,7 @@ export class KanbanStore {
       }
 
       const [deleted] = data.tasks.splice(idx, 1);
-      await this.writeRaw(data);
+      await this.saveEdits(data, deleted.status === 'done');
       await this.audit({ ts: Date.now(), action: 'delete', taskId: id, actor });
       return deleted;
     });
@@ -1073,16 +1340,13 @@ export class KanbanStore {
 
       // Update the moved task
       const before = { ...task };
-      const previousStatus = task.status;
       task.status = targetStatus;
-      stampCompletion(task, previousStatus, now);
-      stampReview(task, before, now);
-      abortRunOnLeave(task, previousStatus, now);
       task.columnOrder = clampedIndex;
       task.updatedAt = now;
       task.version += 1;
+      validateEdit(data, task, before, !actor || actor === 'operator');
 
-      await this.writeRaw(data);
+      await this.saveEdits(data, before.status === 'done' && task.status !== 'done');
       await this.audit({
         ts: now,
         action: 'reorder',
@@ -1112,6 +1376,13 @@ export class KanbanStore {
         columns: patch.columns ?? data.config.columns,
         defaults: { ...data.config.defaults, ...patch.defaults },
         ...(patch.agentGuidance ? { agentGuidance: { ...data.config.agentGuidance, ...patch.agentGuidance } } : {}),
+        ...(patch.outcomeHandling ? {
+          outcomeHandling: resolveOutcomeHandling({
+            ...data.config.outcomeHandling,
+            ...patch.outcomeHandling,
+            reassign: { ...resolveOutcomeHandling(data.config.outcomeHandling).reassign, ...patch.outcomeHandling.reassign },
+          }),
+        } : {}),
       };
 
       const configuredStatuses = new Set(getConfiguredStatuses(nextConfig));
@@ -1154,7 +1425,7 @@ export class KanbanStore {
 
   async executeTask(
     id: string,
-    options?: { model?: string; thinking?: KanbanTask['thinking']; sessionKey?: string; parentSessionKey?: string; version?: number; creationId?: string | null },
+    options?: { model?: string; thinking?: KanbanTask['thinking']; sessionKey?: string; parentSessionKey?: string; version?: number; reviewedVersion?: number | null; creationId?: string | null },
     actor?: string,
   ): Promise<KanbanTask> {
     return this.withStore(async () => {
@@ -1169,7 +1440,7 @@ export class KanbanStore {
         throw new VersionConflictError(task.version, task);
       }
 
-      if (actor === dispatcher && !candidates(data.tasks, Number(process.env.NERVE_KANBAN_AUTO_SINCE), Date.now(), data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns, operatorApprovedIds(data.proposals)).includes(task)) {
+      if (actor === dispatcher && !candidates(data.tasks, Number(process.env.NERVE_KANBAN_AUTO_SINCE), Date.now(), data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns, operatorApprovedIds(data.proposals, data.tasks), data.config.perAgentFreeRun ?? DEFAULT_CONFIG.perAgentFreeRun).includes(task)) {
         throw new VersionConflictError(task.version, task);
       }
 
@@ -1188,12 +1459,32 @@ export class KanbanStore {
       }
 
       const now = Date.now();
+      const reviewedVersion = options?.reviewedVersion === undefined ? options?.version : options.reviewedVersion;
+      if (actor === 'agent:nerve-outcome' && (!task.outcome?.action || task.run || options?.version === undefined
+        || !safeToRetry({ ...task, result: task.feedback.at(-1)?.result }))) {
+        throw new InvalidTransitionError(task.status, 'in-progress', 'The automatic retry is no longer eligible.');
+      }
+      if (task.run?.status === 'aborted' && ((actor && actor !== 'operator') || (task.run.error && reviewedVersion !== task.version))) {
+        throw new InvalidTransitionError(task.status, 'in-progress', 'Review the current stop state before starting this task again.');
+      }
+      if (task.run?.status === 'running' || task.run?.resultUnavailable || canRecoverResult(task)) {
+        throw new InvalidTransitionError(task.status, 'in-progress', 'Check the original run and recover its result before starting again.');
+      }
+      requireAdmission(data, task);
       const sessionKey = options?.sessionKey ?? uniqueRunSessionKey(id, now);
+      if (task.run && matchesRunIdentifier(task.run, sessionKey)) {
+        throw new InvalidTransitionError(task.status, 'in-progress', 'A new run requires a new session key.');
+      }
+      if (task.result?.trim()) {
+        task.feedback.push({ at: now, by: 'agent:nerve-outcome', note: 'Previous result before restart.', ...previousResult(task) });
+      }
 
       task.status = 'in-progress';
       delete task.completedAt;
+      delete task.delivery;
       task.run = {
         sessionKey,
+        phase: 'queued',
         parentSessionKey: options?.parentSessionKey,
         startedAt: now,
         status: 'running',
@@ -1219,6 +1510,17 @@ export class KanbanStore {
     });
   }
 
+  async confirmExecution(id: string, sessionKey: string): Promise<void> {
+    await this.withStore(async () => {
+      const data = await this.readRaw();
+      const task = data.tasks.find(t => t.id === id);
+      if (task?.status !== 'in-progress' || task.run?.sessionKey !== sessionKey
+        || task.run.status !== 'running' || task.run.phase === 'executing') return;
+      task.run.phase = 'executing';
+      await this.writeRaw(data);
+    });
+  }
+
   async attachRunIdentifiers(
     taskId: string,
     sessionKey: string,
@@ -1234,6 +1536,8 @@ export class KanbanStore {
         return null;
       }
 
+      if ((identifiers.childSessionKey && task.run.childSessionKey && identifiers.childSessionKey !== task.run.childSessionKey)
+        || (identifiers.runId && task.run.runId && identifiers.runId !== task.run.runId)) return null;
       const nextChildSessionKey = identifiers.childSessionKey ?? task.run.childSessionKey ?? task.run.sessionId;
       const nextRunId = identifiers.runId ?? task.run.runId;
       const nextSessionId = task.run.sessionId ?? nextChildSessionKey;
@@ -1264,7 +1568,7 @@ export class KanbanStore {
    * `version`, when given, is the version of the task the operator reviewed: a task changed since (a worker
    * sent a newer result back to review) is left where it is, so a result nobody saw is not approved.
    */
-  async approveTask(id: string, note?: string, actor?: string, version?: number): Promise<KanbanTask> {
+  async approveTask(id: string, note?: string, actor?: string, version?: number, followUp?: { title: string; description?: string }): Promise<KanbanTask> {
     return this.withStore(async () => {
       const data = await this.readRaw();
       const idx = data.tasks.findIndex((t) => t.id === id);
@@ -1284,7 +1588,23 @@ export class KanbanStore {
         );
       }
 
+      if (actor && actor !== 'operator') {
+        throw new InvalidTransitionError(task.status, 'done', 'Only an operator can approve a task.');
+      }
+      const state = approvalState(task, task.prerequisiteIds?.length ? supportedDoneIds(data.tasks) : undefined);
+      if (state.approvalBlock && !(state.approvalNeedsEvidence && hasDeliveryEvidence(note))) {
+        throw new InvalidTransitionError(task.status, 'done', state.approvalBlock);
+      }
       const now = Date.now();
+      if (state.approvalNeedsEvidence) {
+        const before = task.outcome;
+        task.outcome = {
+          ...before, kind: 'success', setBy: 'operator', at: before?.at ?? now,
+          reason: 'Delivery verified by operator evidence in the approval note.',
+          ...(before && before.kind !== 'success' ? { correctedFrom: before.kind } : {}),
+        };
+      }
+      if (needsDelivery(task)) recordDelivery(task, 'operator', now);
       task.status = 'done';
       task.completedAt = now;
       delete task.reviewAt;
@@ -1307,6 +1627,7 @@ export class KanbanStore {
       task.version += 1;
 
       data.tasks[idx] = task;
+      if (followUp) await this._createTaskUnlocked(data, { ...followUp, assignee: task.assignee }, 'operator', id);
       await this.writeRaw(data);
       await this.audit({ ts: now, action: 'approve', taskId: id, actor });
       return task;
@@ -1339,22 +1660,16 @@ export class KanbanStore {
       task.status = 'todo';
       delete task.reviewAt;
 
-      const sentBack = typeof task.result === 'string' ? task.result.trim() : undefined;
-      task.feedback.push({
-        at: now,
-        by: (actor as TaskActor) ?? 'operator',
-        note,
-        ...(sentBack ? {
-          result: sentBack.length > FEEDBACK_RESULT_MAX_CHARS
-            ? `${sentBack.slice(0, FEEDBACK_RESULT_MAX_CHARS)}\n\n[truncated]`
-            : sentBack,
-        } : {}),
-      });
+      if (task.run?.status === 'running' || task.run?.resultUnavailable || (task.run?.status === 'aborted' && task.run.error)) {
+        throw new InvalidTransitionError('review', 'todo', 'Check the original run before sending it back.');
+      }
+      task.feedback.push({ at: now, by: (actor as TaskActor) ?? 'operator', note, ...previousResult(task) });
 
       // Clear the run so it can be re-executed
       task.run = undefined;
       task.result = undefined;
       task.resultAt = undefined;
+      delete task.outcome;
 
       // Re-compute columnOrder for todo column
       const maxOrder = data.tasks
@@ -1385,6 +1700,9 @@ export class KanbanStore {
       if (task.version !== version) throw new VersionConflictError(task.version, task);
 
       const now = Date.now();
+      if (task.status !== 'todo' || task.run) {
+        throw new InvalidTransitionError(task.status, 'todo', 'This task is not waiting to start.');
+      }
       task.run = { sessionKey: `kanban-not-started:${id}:${now}`, startedAt: now, endedAt: now, status: 'error', error };
       task.updatedAt = now;
       task.version += 1;
@@ -1420,6 +1738,7 @@ export class KanbanStore {
       // Mark run as aborted
       task.run.status = 'aborted';
       task.run.endedAt = now;
+      delete task.run.phase;
 
       // Move back to todo
       task.status = 'todo';
@@ -1478,6 +1797,7 @@ export class KanbanStore {
       terminalAt?: number;
       resultUnavailable?: boolean;
       retryVersion?: number;
+      readOnly?: boolean;
       proposals?: CreateProposalInput[];
       onApplied?: (before: KanbanTask, after: KanbanTask) => void;
     } = {},
@@ -1491,7 +1811,7 @@ export class KanbanStore {
 
       const recovering = options.retryVersion !== undefined;
       const eligible = recovering
-        ? task.version === options.retryVersion && ['todo', 'backlog'].includes(task.status) && task.run?.resultUnavailable
+        ? task.version === options.retryVersion && canRecoverResult(task)
         : task.status === 'in-progress' && task.run?.status === 'running';
       if (!task.run || !eligible) {
         throw new InvalidTransitionError(
@@ -1503,6 +1823,8 @@ export class KanbanStore {
 
       if (!matchesRunIdentifier(task.run, sessionKey)
         || ((recovering || options.childSessionKey) && task.run.sessionKey !== sessionKey)
+        || (options.runId && task.run.runId && task.run.runId !== options.runId)
+        || (options.parentSessionKey && task.run.parentSessionKey && task.run.parentSessionKey !== options.parentSessionKey)
         || (options.childSessionKey && task.run.childSessionKey && task.run.childSessionKey !== options.childSessionKey)) {
         throw new InvalidTransitionError(
           task.status,
@@ -1519,57 +1841,73 @@ export class KanbanStore {
         task.run.childSessionKey = options.childSessionKey;
         task.run.sessionId = options.childSessionKey;
       }
+      delete task.run.phase;
       if (options.resultUnavailable) task.run.resultUnavailable = true;
       else delete task.run.resultUnavailable;
-
-      if (error) {
-        // Error path: mark run as error, move back to todo
-        task.run.status = 'error';
-        task.run.error = error;
-        task.status = 'todo';
-        task.result = undefined;
-        task.resultAt = undefined;
-
-        const maxOrder = data.tasks
-          .filter((t) => t.status === 'todo' && t.id !== taskId)
-          .reduce((max, t) => Math.max(max, t.columnOrder), -1);
-        task.columnOrder = maxOrder + 1;
-      } else {
-        // Success path: mark run as done, move to review
-        task.run.status = 'done';
-        delete task.run.error;
-        task.status = 'review';
-        task.reviewAt = now;
-        if (result) {
-          task.result = result;
-          task.resultAt = now;
+      task.run.status = error ? 'error' : 'done';
+      if (error) task.run.error = error;
+      else delete task.run.error;
+      if (result?.trim()) {
+        if (recovering && task.result?.trim() && task.result !== result) {
+          task.feedback.push({ at: now, by: 'agent:nerve-outcome', note: 'Previous result before recovery.', ...previousResult(task) });
         }
-
-        const maxOrder = data.tasks
-          .filter((t) => t.status === 'review' && t.id !== taskId)
-          .reduce((max, t) => Math.max(max, t.columnOrder), -1);
-        task.columnOrder = maxOrder + 1;
+        task.result = result;
+        task.resultAt = now;
       }
-
+      task.status = error && !options.resultUnavailable && !recovering ? 'todo' : 'review';
+      if (task.status === 'review') task.reviewAt = now;
       task.updatedAt = now;
       task.version += 1;
+
+      const classified = classifyTaskOutcome({ result: task.result, error, resultUnavailable: task.run.resultUnavailable });
+      const before = task.outcome;
+      task.outcome = {
+        ...classified,
+        at: now,
+        ...(before?.attempt ? { attempt: before.attempt } : {}),
+      };
+      const history = task.outcomeHistory ??= [];
+      const prior = recovering && before ? history.at(-1) : undefined;
+      if (prior) {
+        prior.at = now;
+        prior.kind = classified.kind;
+      } else {
+        history.push({ at: now, kind: classified.kind, assignee: task.assignee, model: task.model ?? data.config.defaultModel });
+      }
+      if (!recovering && !options.readOnly && !error && !options.resultUnavailable && result && !options.proposals?.length
+        && !before?.setBy && !before?.action && !task.outcome.attempt && history.length === 1
+        && (!task.prerequisiteIds?.length || !approvalState(task, supportedDoneIds(data.tasks)).unresolvedPrerequisiteCount)) {
+        const evidence = automaticEvidence(task, data.tasks);
+        if (evidence) {
+          task.outcome.kind = 'success';
+          task.outcome.reason = evidence;
+          history[0].kind = 'success';
+          task.status = 'done';
+          task.completedAt = now;
+          delete task.reviewAt;
+          recordDelivery(task, 'automatic', now);
+        }
+      }
+      task.columnOrder = data.tasks.reduce((max, other) => other.id !== task.id && other.status === task.status
+        ? Math.max(max, other.columnOrder) : max, -1) + 1;
 
       data.tasks[idx] = task;
       // The result and its proposals commit in a single rename. No marker or agent stop
       // escapes a failed write, and another completion cannot apply this run twice.
       const applied: Array<[KanbanTask, KanbanTask]> = [];
       const created: KanbanProposal[] = [];
-      for (const input of options.proposals ?? []) {
+      for (const input of recovering || options.readOnly || error || options.resultUnavailable ? [] : options.proposals ?? []) {
         try {
-          const change = await this.createProposalUnlocked(data, input);
+          const change = await this.createProposalUnlocked(data, { ...input, sourceTaskId: task.id });
           created.push(change.proposal);
           if (change.previous && change.task) applied.push([change.previous, change.task]);
         } catch (err) {
-          if (!(err instanceof InvalidTaskStatusError || err instanceof InvalidKanbanAssigneeError || err instanceof TaskNotFoundError)) throw err;
+          if (!(err instanceof InvalidTaskStatusError || err instanceof InvalidKanbanAssigneeError || err instanceof TaskNotFoundError
+            || err instanceof InvalidTransitionError || err instanceof InvalidPrerequisiteError)) throw err;
           console.warn('[kanban] Skipping invalid proposal', err.message);
         }
       }
-      await this.writeRaw(data);
+      await this.saveEdits(data, applied.some(([before]) => before.status === 'done'));
       for (const [before, after] of applied) options.onApplied?.(before, after);
       for (const proposal of created) {
         await this.audit({ ts: now, action: 'proposal_create', detail: `type=${proposal.type}` });
@@ -1578,13 +1916,133 @@ export class KanbanStore {
         ts: now,
         action: 'complete_run',
         taskId,
-        detail: error ? `session=${sessionKey},error: ${error}` : `session=${sessionKey},success`,
+        detail: `session=${sessionKey},outcome=${task.outcome.kind}${task.delivery ? ',verified=automatic' : ''}${recovering ? ',recovery' : ''}`,
       });
       return data.tasks[idx]!;
     });
   }
 
   // ── Proposals ─────────────────────────────────────────────────────
+
+  /**
+   * Re-queue a card whose run was classified refusal/partial/failure to another agent, or nudge
+   * the same agent after a run that stored no result. The next run starts from todo with the
+   * earlier result cleared, a note the agent reads, and the attempt kept on the outcome.
+   */
+  async retryAfterOutcome(id: string, input: {
+    version: number;
+    sessionKey: string;
+    action: 'reassigned' | 'nudged';
+    assignee?: string;
+    model?: string;
+    clearModel?: boolean;
+    note: string;
+    attempt: number;
+  }): Promise<KanbanTask> {
+    return this.withStore(async () => {
+      const data = await this.readRaw();
+      const idx = data.tasks.findIndex((t) => t.id === id);
+      if (idx === -1) throw new TaskNotFoundError(id);
+      const task = data.tasks[idx];
+      const outcome = requireOutcome(task, input);
+      const rules = resolveOutcomeHandling(data.config.outcomeHandling);
+      const allowed = outcome.kind === 'no-result' ? input.action === 'nudged' && rules.nudgeNoResult
+        : outcome.kind !== 'success' && input.action === 'reassigned' && rules.reassign[outcome.kind];
+      if (!allowed || !rules.enabled || !safeToRetry(task) || input.attempt !== (outcome.attempt ?? 0) + 1
+        || input.attempt > rules.maxAttempts) {
+        throw new InvalidTransitionError(task.status, 'todo', 'This outcome is not eligible for an automatic retry.');
+      }
+      requireAdmission(data, task);
+      const now = Date.now();
+      if (input.assignee) task.assignee = canonicalizeKanbanAssignee(input.assignee);
+      if (input.clearModel) delete task.model;
+      else if (input.model !== undefined) task.model = input.model;
+
+      task.status = 'todo';
+      delete task.reviewAt;
+      task.feedback.push({ at: now, by: 'agent:nerve-outcome', note: input.note, ...previousResult(task) });
+      task.run = undefined;
+      task.result = undefined;
+      task.resultAt = undefined;
+      task.outcome = {
+        ...outcome,
+        action: input.action,
+        attempt: input.attempt,
+        ...(input.assignee ? { toAssignee: task.assignee } : {}),
+        ...(task.model ? { toModel: task.model } : {}),
+      };
+
+      const maxOrder = data.tasks
+        .filter((t) => t.status === 'todo' && t.id !== id)
+        .reduce((max, t) => Math.max(max, t.columnOrder), -1);
+      task.columnOrder = maxOrder + 1;
+      task.updatedAt = now;
+      task.version += 1;
+
+      data.tasks[idx] = task;
+      await this.writeRaw(data);
+      await this.audit({ ts: now, action: 'outcome_retry', taskId: id, detail: `action=${input.action},assignee=${task.assignee ?? ''},attempt=${input.attempt}` });
+      return task;
+    });
+  }
+
+  /**
+   * A person corrects the class of the latest run. The correction is kept (setBy) so automatic
+   * reclassification never overwrites it, and it feeds the agent history used for reassignment.
+   */
+  async setOutcome(id: string, input: { version: number; kind: TaskOutcomeKind; note?: string }): Promise<KanbanTask> {
+    return this.withStore(async () => {
+      const data = await this.readRaw();
+      const idx = data.tasks.findIndex((t) => t.id === id);
+      if (idx === -1) throw new TaskNotFoundError(id);
+      const task = data.tasks[idx];
+      if (task.version !== input.version) throw new VersionConflictError(task.version, task);
+      if (task.run?.status === 'running' || task.outcome?.action) {
+        throw new InvalidTransitionError(task.status, 'review', 'Wait for the current run before correcting the outcome.');
+      }
+      const now = Date.now();
+      const before = task.outcome;
+      const from = before?.setBy ? before.correctedFrom : before?.kind;
+      const note = input.note?.trim();
+      task.outcome = {
+        ...(before ?? {}),
+        kind: input.kind,
+        reason: note ? `corrected by you: ${note}` : 'corrected by you',
+        at: before?.at ?? now,
+        setBy: 'operator',
+        ...(from && from !== input.kind ? { correctedFrom: from } : {}),
+      };
+      if (!from || from === input.kind) delete task.outcome.correctedFrom;
+      const history = task.outcomeHistory ?? [];
+      if (history.length) history[history.length - 1] = { ...history[history.length - 1], kind: input.kind };
+      else history.push({ at: now, kind: input.kind, assignee: task.assignee, model: task.model ?? data.config.defaultModel });
+      task.outcomeHistory = history;
+      task.updatedAt = now;
+      task.version += 1;
+      data.tasks[idx] = task;
+      if (task.delivery) task.delivery.withoutCorrection = false;
+      await this.saveEdits(data, task.status === 'done');
+      await this.audit({ ts: now, action: 'outcome_set', taskId: id, actor: 'operator', detail: `from=${from ?? ''},to=${input.kind}` });
+      return task;
+    });
+  }
+
+  async noteOutcome(id: string, note: string, expected: { version: number; sessionKey: string }): Promise<KanbanTask> {
+    return this.withStore(async () => {
+      const data = await this.readRaw();
+      const idx = data.tasks.findIndex((t) => t.id === id);
+      if (idx === -1) throw new TaskNotFoundError(id);
+      const task = data.tasks[idx];
+      requireOutcome(task, expected);
+      const now = Date.now();
+      task.feedback.push({ at: now, by: 'agent:nerve-outcome', note });
+      task.updatedAt = now;
+      task.version += 1;
+      data.tasks[idx] = task;
+      await this.writeRaw(data);
+      return task;
+    });
+  }
 
   async createProposal(input: CreateProposalInput): Promise<KanbanProposal> {
     return (await this.createProposalWithTask(input)).proposal;
@@ -1601,7 +2059,7 @@ export class KanbanStore {
     return this.withStore(async () => {
       const data = await this.readRaw();
       const created = await this.createProposalUnlocked(data, input);
-      await this.writeRaw(data);
+      await this.saveEdits(data, created.previous?.status === 'done');
       await this.audit({ ts: created.proposal.proposedAt, action: 'proposal_create', detail: `type=${input.type}` });
       return created;
     });
@@ -1621,6 +2079,7 @@ export class KanbanStore {
       type: input.type,
       payload,
       sourceSessionKey: input.sourceSessionKey,
+      sourceTaskId: input.sourceTaskId,
       proposedBy: input.proposedBy,
       proposedAt: now,
       status: 'pending',
@@ -1633,11 +2092,12 @@ export class KanbanStore {
     // In auto mode, immediately execute the proposal
     if (data.config.proposalPolicy === 'auto') {
       if (input.type === 'create') {
-        task = await this._createTaskUnlocked(data, payload, input.proposedBy);
+        task = await this._createTaskUnlocked(data, payload, input.proposedBy, input.sourceTaskId);
         proposal.status = 'approved';
         proposal.resolvedAt = now;
         proposal.resolvedBy = input.proposedBy;
         proposal.resultTaskId = task.id;
+        proposal.resultCreationId = task.creationId;
       } else {
         previous = data.tasks.find((t) => t.id === payload.id);
         task = await this._applyUpdateUnlocked(data, payload);
@@ -1668,11 +2128,12 @@ export class KanbanStore {
       let previous: KanbanTask | undefined;
 
       if (proposal.type === 'create') {
-        task = await this._createTaskUnlocked(data, proposal.payload, proposal.proposedBy);
+        task = await this._createTaskUnlocked(data, proposal.payload, proposal.proposedBy, proposal.sourceTaskId);
         proposal.resultTaskId = task.id;
+        proposal.resultCreationId = task.creationId;
       } else {
         previous = data.tasks.find((t) => t.id === proposal.payload.id);
-        task = await this._applyUpdateUnlocked(data, proposal.payload);
+        task = await this._applyUpdateUnlocked(data, proposal.payload, actor === 'operator');
         proposal.resultTaskId = proposal.payload.id as string;
       }
 
@@ -1681,7 +2142,7 @@ export class KanbanStore {
       proposal.resolvedBy = actor;
       proposal.version += 1;
 
-      await this.writeRaw(data);
+      await this.saveEdits(data, previous?.status === 'done');
       await this.audit({ ts: now, action: 'proposal_approve', detail: `proposal=${id}`, actor });
       return { proposal, task, previous };
     });
@@ -1724,8 +2185,8 @@ export class KanbanStore {
       if (statusFilter) {
         proposals = proposals.filter((p) => p.status === statusFilter);
       }
-      // Most recent first
-      return { revision, proposals: structuredClone(proposals.sort((a, b) => b.proposedAt - a.proposedAt)) };
+      proposals.sort((a, b) => b.proposedAt - a.proposedAt);
+      return { revision, proposals: structuredClone(triageProposals(proposals, data.tasks)) };
     });
   }
 
@@ -1735,6 +2196,7 @@ export class KanbanStore {
     data: StoreData,
     payload: Record<string, unknown>,
     proposedBy: TaskActor,
+    sourceTaskId?: string,
   ): Promise<KanbanTask> {
     const targetStatus = (payload.status as TaskStatus) ?? data.config.defaults.status;
     if (!isAllowedTaskStatus(targetStatus, data.config)) {
@@ -1779,6 +2241,8 @@ export class KanbanStore {
       feedback: [],
     };
 
+    if (sourceTaskId && data.tasks.some((parent) => parent.id === sourceTaskId)) task.prerequisiteIds = [sourceTaskId];
+
     // Cards created by approved or auto-policy proposals get the same
     // creation-time triage as direct POSTs, so matching cards are routed
     // immediately instead of waiting for a later sweep.
@@ -1789,6 +2253,10 @@ export class KanbanStore {
       task.feedback = [{ at: now, by: TRIAGE_ACTOR, note: triage.note }];
     }
 
+    if (payload.prerequisiteIds !== undefined) {
+      task.prerequisiteIds = proposalPrerequisites(data, task.id, payload.prerequisiteIds);
+    }
+    validateEdit(data, task, undefined, false);
     data.tasks.push(task);
     return task;
   }
@@ -1796,6 +2264,7 @@ export class KanbanStore {
   private async _applyUpdateUnlocked(
     data: StoreData,
     payload: Record<string, unknown>,
+    operator = false,
   ): Promise<KanbanTask> {
     const taskId = payload.id as string;
     const idx = data.tasks.findIndex((t) => t.id === taskId);
@@ -1836,6 +2305,9 @@ export class KanbanStore {
     if (typeof payload.result === 'string') {
       patch.result = payload.result;
     }
+    if (payload.prerequisiteIds !== undefined) {
+      patch.prerequisiteIds = proposalPrerequisites(data, task.id, payload.prerequisiteIds);
+    }
 
     // If status changed, re-compute columnOrder
     if (patch.status && patch.status !== task.status) {
@@ -1849,9 +2321,7 @@ export class KanbanStore {
     }
 
     const updated: KanbanTask = { ...task, ...patch, updatedAt: now, version: task.version + 1 } as KanbanTask;
-    stampCompletion(updated, task.status, now);
-    stampReview(updated, task, now);
-    abortRunOnLeave(updated, task.status, now);
+    validateEdit(data, updated, task, operator);
     data.tasks[idx] = updated;
     return updated;
   }
