@@ -86,11 +86,17 @@ export function FailedNeed({ failure, disconnected = false, onLeave }: { failure
 
 /** The result of a task waits for the operator. What to change is written in the field below. */
 export function ReviewNeed({ review }: { review: TaskReview }) {
+  const title = review.approvalReason ? 'Task review' : 'Ready for your review';
   return (
-    <NeedFrame state="operator" title="Ready for your review" aria-label="Ready for your review" data-stands={`review ${review.id}`} className="is-short">
+    <NeedFrame state="operator" title={title} aria-label={title} data-stands={`review ${review.id} ${title}`} className="is-short">
       <div className="ok-foot">
-        <div className="ok-facts"><p>{review.words}</p></div>
-        <div className="ok-buttons"><Button variant="main" onClick={review.approve}>Approve</Button></div>
+        <div className="ok-facts">
+          {review.words && <p>{review.words}</p>}
+          {review.approvalReason && <p role="status">{review.approvalReason}</p>}
+        </div>
+        {!review.approvalReason && review.approve && (
+          <div className="ok-buttons"><Button variant="main" onClick={review.approve}>Approve</Button></div>
+        )}
       </div>
     </NeedFrame>
   );

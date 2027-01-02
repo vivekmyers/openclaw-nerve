@@ -2,6 +2,8 @@ import { createRef } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { InputBar, type InputBarHandle, resetInputBarComposerSnapshotForTests } from './InputBar';
+import { ChatPanel } from './ChatPanel';
+import { rangeOfWords } from './transcript/wordsInPlace';
 import type { FieldQuestion } from './box/field';
 import type { useInputHistory } from '@/hooks/useInputHistory';
 import type { OutgoingUploadPayload, SendResult } from './types';
@@ -10,6 +12,10 @@ import { composerDraftFor } from './composerDrafts';
 import { compressImage } from './image-compress';
 import { BackNavigationContext } from '@/pwa/backNavigationContext';
 import { createBackNavigator, type BackNavigationWindow } from '@/pwa/backNavigation';
+
+vi.mock('./components/useModelEffort', () => ({
+  useModelEffort: () => ({ modelOptions: [], effortOptions: [], selectedModel: '', selectedEffort: '', controlsDisabled: true }),
+}));
 
 vi.mock('./image-compress', () => ({
   compressImage: vi.fn(async (file: File) => ({
@@ -714,6 +720,45 @@ describe('InputBar', () => {
     expect(input).toHaveValue('  original  \n\n> **first**\n> \n>   second\n\n');
     expect(input).toHaveFocus();
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('stages the selected passage in its own room and quotes every selected line only on send', async () => {
+    const onSend = vi.fn();
+    const passage = 'x * y\n  /next ' + 'detail '.repeat(24) + 'end';
+    const room = voiceMock.room;
+    const messages = [{
+      role: 'assistant' as const, msgId: 'answer', timestamp: new Date(1000), html: '', plainText: true,
+      rawText: `Before ${passage} after.`,
+    }];
+    const view = () => (
+      <ChatPanel roomKey={voiceMock.room} messages={messages} agentName="Ada" isGenerating={false}
+        stream={{ html: '' }} historyLoaded onSend={onSend} onAbort={vi.fn()} />
+    );
+    const { rerender } = render(view());
+    const input = screen.getByLabelText('Message input');
+    fireEvent.input(input, { target: { value: 'My draft' } });
+    const range = rangeOfWords(await screen.findByText(/^Before x/), passage)!;
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(selection.toString()).toBe(passage);
+    fireEvent(document, new Event('selectionchange'));
+    fireEvent.click(screen.getByRole('button', { name: 'Quote reply' }));
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('My draft');
+    expect(screen.getByText('Replying to Ada').parentElement).toHaveAttribute('title', passage);
+    voiceMock.room = 'other';
+    rerender(view());
+    expect(screen.queryByText('Replying to Ada')).toBeNull();
+    expect(input).toHaveValue('');
+    voiceMock.room = room;
+    rerender(view());
+    expect(input).toHaveValue('My draft');
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    expect(onSend).toHaveBeenCalledWith(`> Replying to Ada: x * y\n>   /next ${'detail '.repeat(24)}end\n\nMy draft`, undefined, undefined);
+    expect(screen.queryByText('Replying to Ada')).toBeNull();
   });
 
   it('takes Reply and Quote on a task in review, as quoted words in what is sent back', () => {

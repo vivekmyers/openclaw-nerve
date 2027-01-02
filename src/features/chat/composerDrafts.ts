@@ -222,7 +222,7 @@ function rememberDraft(room: string, draft: Snapshot, missingFiles: boolean) {
   const sent = unknown && !unknown.checked ? unknown : outgoing;
   const reply = draft.reply ?? outgoing?.reply;
   const text = unknown && !unknown.checked ? withoutReturned(own, unknown.text) : own;
-  if ((!text.trim() && !sent?.text && !reply) || text.length + (sent?.text.length ?? 0) > MAX_TEXT) {
+  if ((!text.trim() && !sent?.text && !reply) || text.length + (sent?.text.length ?? 0) + (reply?.excerpt.length ?? 0) > MAX_TEXT) {
     if (drafts.delete(room)) flushDrafts();
     return;
   }

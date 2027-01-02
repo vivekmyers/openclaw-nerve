@@ -181,18 +181,18 @@ const MessageTools = memo(function MessageTools({ row, prompt = false }: { row: 
   const text = ask ? ask.text : row.rawText;
   if (!text.trim()) return null;
 
-  const sender = () => {
+  const sender = (() => {
     if (row.agentMessage) return describeParty?.(row.agentMessage).name ?? row.agentMessage.sessionLabel ?? 'Another agent';
     if (ask) return ask.cron ? ask.cron.name || 'Cron' : 'You';
     const from = row.delivery;
     if (!from || from.from === 'post') return agentName;
     const party = from.sessionKey && describeParty?.({ sessionKey: from.sessionKey, sessionLabel: from.name });
     return (party && party.name) || from.name || (from.from === 'cron' ? 'Cron' : from.from === 'subagent' ? 'Helper' : 'Another agent');
-  };
+  })();
   return (
-    <div className="turn-message-tools">
+    <div className="turn-message-tools" data-reply-sender={sender}>
       <ToolButton icon={Reply} label="Reply" disabled={composeLocked}
-        onClick={() => onCompose({ kind: 'reply', reply: replyContext(sender(), text) })} />
+        onClick={() => onCompose({ kind: 'reply', reply: replyContext(sender, text) })} />
       <ToolButton icon={Quote} label="Quote" disabled={composeLocked}
         onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => {

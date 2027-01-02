@@ -458,7 +458,7 @@ export function InputBar({
 
     // The reply is separate from editable text and command history. Only an ordinary send consumes it.
     const context = !text.startsWith('/') && state !== 'review' ? draft.read().reply : undefined;
-    const message = context ? `> Replying to ${context.sender}: ${context.excerpt}\n\n${text}`.trimEnd() : text;
+    const message = context ? (appendQuote('', `Replying to ${context.sender}: ${context.excerpt}`) + text).trimEnd() : text;
 
     // A file the Gateway would refuse stays marked in the composer; nothing is sent until it is removed.
     // A mark that says the message is too large was made beside the text of that moment, so each file

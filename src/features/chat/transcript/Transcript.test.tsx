@@ -7,9 +7,10 @@ import { toolCallText } from '../operations/loadHistory';
 import type { ChatMsg } from '../types';
 import { RunClock } from '../components/RunClock';
 import { forgetCallTimes, noteCallEnded, noteCallStarted } from './callTimes';
-import type { TranscriptEnv } from './env';
+import { ComposeLocked, type TranscriptEnv } from './env';
 import type { TranscriptRun } from './run';
 import { Transcript } from './Transcript';
+import { rangeOfWords } from './wordsInPlace';
 
 const NOW = Date.UTC(2026, 4, 20, 12, 0);
 let count = 0;
@@ -99,6 +100,73 @@ describe('where every message goes', () => {
     } finally {
       selection.removeAllRanges();
     }
+  });
+
+  it('offers Quote reply for a selection across formatting, without changing whole-message Reply', async () => {
+    const onCompose = vi.fn();
+    show([ask('Check **these** files please.'), reply('All clear.', { plainText: true })], { env: { ...env, onCompose } });
+    await screen.findByText('these');
+    const selection = window.getSelection()!;
+    const range = rangeOfWords(screen.getByRole('heading'), 'these files')!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent(document, new Event('selectionchange'));
+    const quote = screen.getByRole('button', { name: 'Quote reply' });
+    expect(fireEvent.pointerDown(quote)).toBe(false);
+    expect(fireEvent.mouseDown(quote)).toBe(false);
+    fireEvent.click(quote);
+    expect(onCompose).toHaveBeenCalledWith({ kind: 'reply', reply: { sender: 'You', excerpt: 'these files' } });
+    expect(selection.isCollapsed).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Quote reply' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0]);
+    expect(onCompose).toHaveBeenLastCalledWith({ kind: 'reply', reply: { sender: 'You', excerpt: 'Check these files please.' } });
+  });
+
+  it('rejects stale, blank, cross-message and non-body selections, including when composition locks', async () => {
+    const onCompose = vi.fn();
+    const messages = [
+      ask('<relevant-memories>\n- personal note\n</relevant-memories>\nWhich file?'),
+      reply('Use this file.', { plainText: true }),
+    ];
+    const view = (locked: boolean) => (
+      <ComposeLocked.Provider value={locked}>
+        <Transcript messages={messages} env={{ ...env, onCompose }} />
+      </ComposeLocked.Provider>
+    );
+    const { rerender } = render(view(false));
+    const answer = await screen.findByText('Use this file.');
+    const prompt = screen.getByRole('heading');
+    const selection = window.getSelection()!;
+    const select = (range: Range) => {
+      selection.removeAllRanges();
+      selection.addRange(range);
+      fireEvent(document, new Event('selectionchange'));
+      return screen.queryByRole('button', { name: 'Quote reply' });
+    };
+    const passage = rangeOfWords(answer, 'this')!;
+    const action = select(passage)!;
+    selection.removeAllRanges(); // The browser has not delivered selectionchange yet.
+    fireEvent.click(action);
+    expect(onCompose).not.toHaveBeenCalled();
+    const across = rangeOfWords(prompt, 'Which')!;
+    across.setEnd(passage.endContainer, passage.endOffset);
+    expect(select(across)).toBeNull();
+    const space = passage.cloneRange();
+    space.setStart(passage.startContainer, passage.startOffset - 1);
+    space.setEnd(passage.startContainer, passage.startOffset);
+    expect(select(space)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'With 1 memory' }));
+    expect(select(rangeOfWords(screen.getByText(/personal note/), 'personal note')!)).toBeNull();
+    expect(select(passage)).toBeInTheDocument();
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Quote reply' })).toBeNull();
+    expect(select(passage)).toBeInTheDocument();
+    rerender(view(true));
+    expect(screen.queryByRole('button', { name: 'Quote reply' })).toBeNull();
+    rerender(view(false));
+    expect(screen.queryByRole('button', { name: 'Quote reply' })).toBeNull();
+    selection.removeAllRanges();
+    expect(onCompose).not.toHaveBeenCalled();
   });
 
   it('attributes replies without opening the other chat or exposing a private question summary', () => {

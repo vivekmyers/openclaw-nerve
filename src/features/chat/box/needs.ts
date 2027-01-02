@@ -35,8 +35,9 @@ export interface TaskReview {
   id: string;
   /** The first words of the result. */
   words?: string;
+  approvalReason?: string;
   /** The task goes to Done. The toast says so and has the way back. */
-  approve: () => void;
+  approve?: () => void;
   /** The task goes back with a note, and its agent starts again. False when it did not get there. */
   sendBack: (note: string) => Promise<boolean>;
 }

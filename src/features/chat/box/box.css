@@ -665,14 +665,15 @@
     --token-color: var(--color-green);
   }
   .pill-mirror .pill {
-    --token-fill: color-mix(in srgb, var(--token-color) 24%, transparent);
-    background: var(--token-fill);
+    margin-inline: -0.18em 0;
+    padding: 0.11em 0 0.11em 0.18em;
     color: transparent;
-    border-radius: calc(5 * var(--u));
-    box-shadow: 0 0 0 calc(2 * var(--u)) var(--token-fill),
-      0 0 0 calc(3 * var(--u)) color-mix(in srgb, var(--token-color) 58%, transparent);
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
+    -webkit-box-decoration-break: slice;
+    box-decoration-break: slice;
+  }
+  .pill-mirror .pill-tight-start {
+    padding-inline-start: 0.055em;
+    margin-inline-start: -0.055em;
   }
   .box-shortcuts {
     display: flex;
@@ -683,19 +684,19 @@
   .box-shortcuts button {
     display: grid;
     place-items: center;
-    width: calc(26 * var(--u));
-    height: calc(26 * var(--u));
+    width: calc(32 * var(--u));
+    height: calc(32 * var(--u));
     padding: 0;
-    background: color-mix(in srgb, var(--token-color) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--token-color) 38%, transparent);
+    background: transparent;
+    border: 0;
     border-radius: var(--r-md);
-    color: color-mix(in srgb, var(--color-heading) 60%, var(--token-color));
-    font: 600 calc(15 * var(--u))/1 var(--font-mono);
+    color: var(--color-muted-foreground);
+    font: 500 calc(15 * var(--u))/1 var(--font-mono);
     cursor: pointer;
   }
   .box-shortcuts button:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--token-color) 26%, transparent);
-    border-color: var(--token-color);
+    background: color-mix(in srgb, var(--token-color) 16%, transparent);
+    color: var(--color-heading);
   }
   .mention-row .slash-name {
     max-width: 55%;

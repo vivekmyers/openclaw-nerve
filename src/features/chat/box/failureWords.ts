@@ -3,7 +3,7 @@ import type { RunFailure } from './needs';
 
 const sentence = (words: string) => (/[.!?…]$/.test(words) ? words : `${words}.`);
 
-/** "Inbox triage failed at 10:15", and "… on Friday at 14:00" on another day. */
+/** "Inbox triage failed at 10:15 am", and "… on Friday at 2:00 pm" on another day. */
 export function failureTitle({ what, at }: Pick<RunFailure, 'what' | 'at'>, now: number): string {
   if (at === undefined) return `${what} failed`;
   return `${what} failed ${daysFrom(at, now) === 0 ? `at ${formatClock(at)}` : timeInWords(at, now)}`;

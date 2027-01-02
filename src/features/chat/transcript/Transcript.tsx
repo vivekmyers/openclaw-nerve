@@ -11,6 +11,7 @@ import type { FailedTurn } from '../components/RetryTurn';
 import type { ChatMsg } from '../types';
 import { holdsQuery } from '../useMessageSearch';
 import { TranscriptEnvProvider, type TranscriptEnv } from './env';
+import { QuoteReply } from './QuoteReply';
 import { restOnceDrawn } from './rest';
 import { onlyAsks, type TranscriptRun, type TranscriptWaits } from './run';
 import { TurnView } from './TurnView';
@@ -87,6 +88,7 @@ function turnOfPlan(turns: readonly Turn[], running: Turn | undefined, plan: Ses
 }
 
 export function TurnList({ turns: written, env, form = 'column', run = null, plan, waits, search, newFrom, failedTurn, pins = NO_KEYS, onPin }: TurnListProps) {
+  const transcript = useRef<HTMLDivElement>(null);
   const [now] = useState(() => Date.now());
   const startedAt = run && !onlyAsks(run) ? run.startedAt ?? now : null;
   const turns = useMemo(() => {
@@ -144,7 +146,8 @@ export function TurnList({ turns: written, env, form = 'column', run = null, pla
 
   return (
     <TranscriptEnvProvider value={env}>
-      <div className={cn('transcript', form === 'pane' && 'is-pane')}>
+      <div ref={transcript} className={cn('transcript', form === 'pane' && 'is-pane')}>
+        {env.onCompose && <QuoteReply key={env.sessionKey} transcript={transcript} onCompose={env.onCompose} />}
         {groups.map((group, g) => (
           <div key={group.id} ref={restOnceDrawn} className="turn-group">
             {group.turns.map((turn, i) => drawn(turn, starts[g] + i))}

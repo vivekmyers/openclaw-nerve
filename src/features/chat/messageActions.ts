@@ -7,11 +7,11 @@ export interface ReplyContext {
 
 export type MessageAction = { kind: 'reply'; reply: ReplyContext } | { kind: 'quote'; text: string };
 
-/** Keep only what the preview shows, never the entire source row or its attachments. */
-export function replyContext(sender: string, markdown: string): ReplyContext {
+/** A selection is already rendered text. Don't strip literal punctuation or clip the chosen passage. */
+export function replyContext(sender: string, text: string, source: 'markdown' | 'selection' = 'markdown'): ReplyContext {
   return {
     sender: sender.replace(/\s+/g, ' ').trim().slice(0, 80),
-    excerpt: replyExcerpt(markdown) || markdown.trim().slice(0, 160).replace(/\s+/g, ' '),
+    excerpt: source === 'selection' ? text.trim() : replyExcerpt(text) || text.trim().slice(0, 160).replace(/\s+/g, ' '),
   };
 }
 

@@ -639,6 +639,20 @@
     color: var(--color-muted-foreground);
   }
 
+  /* Float outside resting turns so the selected line stays in place and the button isn't clipped. */
+  .transcript {
+    position: relative;
+  }
+  .btn.turn-quote-reply {
+    position: absolute;
+    z-index: 3;
+    background-color: var(--color-popover);
+    translate: -50% calc(-100% - 6 * var(--u));
+  }
+  .btn.turn-quote-reply[data-below] {
+    translate: -50% calc(6 * var(--u));
+  }
+
   /* Beside a prompt, and in the space below the answer. Leave the other end for Copy and Pin. */
   .turn-head:has(> .turn-message-tools) {
     display: flex;

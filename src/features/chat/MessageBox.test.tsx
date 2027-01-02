@@ -264,6 +264,18 @@ describe('a task to review', () => {
     await waitFor(() => expect(task.approve).toHaveBeenCalledOnce());
   });
 
+  it('explains a missing result and still sends feedback without offering approval', async () => {
+    const approvalReason = 'There is no result to approve.';
+    const task = review({ words: undefined, approvalReason });
+    await show({ needs: { review: task } });
+    expect(screen.getByText(approvalReason)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    write('Include the test results');
+    fireEvent.click(button('Send back'));
+    await waitFor(() => expect(task.sendBack).toHaveBeenCalledWith('Include the test results'));
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it('keeps the words when sending back fails, and still takes a command', async () => {
     await show({ needs: { review: review({ sendBack: async () => false }) } });
     write('Name the test after the bug');
