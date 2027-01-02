@@ -120,7 +120,7 @@ export function WorkboardDag(props: { actions?: DagActions; cards: readonly Work
   if (dagFilterActive(filter) && !shown.cards.length) {
     return <>{bar}<p className="workboard-note type-small text-muted-foreground">No cards match this filter.</p></>;
   }
-  return <>{props.cards.length > 0 && bar}<WorkboardDagGraph {...props} cards={shown.cards} /></>;
+  return <>{props.cards.length > 0 && bar}<WorkboardDagGraph key={JSON.stringify(filter)} {...props} cards={shown.cards} /></>;
 }
 
 function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, loose = false, actions }: { actions?: DagActions; cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
@@ -223,7 +223,12 @@ function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, l
           aria-label={`Add dependent to ${node.card.title}`}
           title="Add dependent: pick a card that waits for this one"
           style={{ left: pad + node.x + dagSize.nodeWidth / 2, top: pad + node.y + dagSize.nodeHeight }}
-          onClick={() => { setLinkSaid(undefined); setLinkFrom(node.card.id); }}
+          onClick={(event) => {
+            const source = event.currentTarget.previousElementSibling;
+            if (source instanceof HTMLButtonElement) source.focus({ preventScroll: true });
+            setLinkSaid(undefined);
+            setLinkFrom(node.card.id);
+          }}
         >+</button>}
         </Fragment>)}
         {actions && focus && at.get(focus) && (() => {

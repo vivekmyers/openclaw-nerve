@@ -26,6 +26,19 @@ describe('WorkboardDag hover add-dependent', () => {
     expect(screen.getByText(/Only To do or Backlog/)).toBeTruthy();
   });
 
+  it('keeps Escape in the graph and cancels the source on filter changes', () => {
+    const wait = vi.fn();
+    render(<WorkboardDag loose boardName="Nerve" cards={[card('a'), card('b')]} agents={[]} actions={{ waitFor: wait }} />);
+    const start = () => fireEvent.click(screen.getByRole('button', { name: 'Add dependent to Task a' }));
+    start();
+    expect(screen.getByRole('button', { name: /^Task a/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    start();
+    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'todo' } });
+    expect(screen.getByRole('button', { name: 'Add dependent to Task a' })).toBeTruthy();
+    expect(wait).not.toHaveBeenCalled();
+  });
+
   it('hides the hotspot when linking is not available', () => {
     render(<WorkboardDag loose boardName="Nerve" cards={[card('a')]} agents={[]} actions={{ comment: vi.fn() }} />);
     expect(screen.queryByRole('button', { name: /Add dependent/ })).toBeNull();
