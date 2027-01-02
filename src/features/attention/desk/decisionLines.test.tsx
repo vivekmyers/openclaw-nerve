@@ -92,6 +92,18 @@ describe('a group', () => {
 });
 
 describe('what stands beside a decision', () => {
+  it('explains why approval or restart is unavailable and distinguishes reading a result', () => {
+    const review = item({ source: 'tasks', kind: 'review', detail: { approvalReason: 'Evidence missing', waitsNote: 'waits for 1' } });
+    const { rerender } = render(<ItemDetails item={review} view={{ reason: '' }} now={0} large />);
+    const details = screen.getByTestId('attention-evidence');
+    expect(details).toHaveTextContent('Cannot approve: Evidence missing');
+    expect(details).toHaveTextContent('Send back saves your note without starting a run.');
+    const missing = item({ source: 'tasks', kind: 'task-failed', detail: { waitsNote: 'waits for 1', resultRunKey: 'original' } });
+    rerender(<ItemDetails item={missing} view={{ reason: '' }} now={0} />);
+    expect(details).toHaveTextContent('Retry result only reads the previous run.');
+    expect(details).not.toHaveTextContent('Cannot approve');
+  });
+
   it('is the folder and the host of a command, with its warning as well', () => {
     const { rerender } = render(<InDesk><ItemDetails item={item({ detail: { command: 'npm run deploy', cwd: '~/projects/launch', host: 'devbox', warning: 'It replaces what is there.' } })} view={{ reason: '' }} now={0} /></InDesk>);
     expect(screen.getByTestId('attention-evidence')).toHaveTextContent('It replaces what is there.');

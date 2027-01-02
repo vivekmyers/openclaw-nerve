@@ -125,6 +125,19 @@ describe('postAction', () => {
     if (body !== undefined) expect(call.contentType).toBe('application/json');
   });
 
+  it('refuses blocked direct requests but preserves feedback without restarting a blocked task', async () => {
+    const review = item('review', { detail: { approvalReason: 'Evidence missing', waitsNote: 'waits for 2', version: 5 } });
+    const failed = item('task-failed', { detail: { waitsNote: 'waits for 2' } });
+    await expect(postAction(review, 'approve')).rejects.toThrow('Evidence missing');
+    await expect(postAction(failed, 'retry')).rejects.toThrow('waits for 2');
+    await expect(postAction(item('session-failed'), 'retry')).rejects.toThrow('cannot be retried');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await postAction(review, 'request-changes', 'Please verify the result.');
+    expect(lastCall()).toMatchObject({
+      url: '/api/kanban/tasks/id%2F1/reject', body: { note: 'Please verify the result.', version: 5, start: false },
+    });
+  });
+
   it('Approve sends the task version the card showed, with the note', async () => {
     await postAction(item('review', { detail: { version: 4 } }), 'approve', ' Fine ');
     expect(lastCall().body).toEqual({ note: 'Fine', version: 4 });
@@ -153,8 +166,24 @@ describe('postAction', () => {
 });
 
 describe('useItemActions', () => {
-  it('recovers unavailable results without launching the task again', async () => {
-    const failed = item('task-failed', { detail: { version: 7, resultRunKey: 'run-1' } });
+  it('locks newly ineligible actions without locking Send back after a refresh', async () => {
+    const config = { kanbanEnabled: true, onDone: vi.fn() };
+    const { result, rerender } = renderHook((current: AttentionItem) => useItemActions(current, config), { initialProps: item('review') });
+    expect(result.current.isLocked('approve')).toBe(false);
+    rerender(item('review', { detail: { approvalReason: 'Evidence missing' } }));
+    expect(result.current.isLocked('approve')).toBe(true);
+    act(() => result.current.begin('request-changes'));
+    expect(result.current.noteOpen).toBe(true);
+    await act(async () => result.current.run('approve'));
+    rerender(item('task-failed', { detail: { waitsNote: 'waits for 2' } }));
+    expect(result.current.isLocked('retry')).toBe(true);
+    await act(async () => result.current.run('retry'));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(config.onDone).not.toHaveBeenCalled();
+  });
+
+  it('recovers unavailable results without launching the task again even with open prerequisites', async () => {
+    const failed = item('task-failed', { detail: { version: 7, resultRunKey: 'run-1', waitsNote: 'waits for 2' } });
     const { result } = renderHook(() => useItemActions(failed, { kanbanEnabled: true, onDone: vi.fn() }));
     expect(result.current.labelOf('retry')).toBe('Retry result');
     await act(async () => result.current.run('retry'));
@@ -176,7 +205,7 @@ describe('useItemActions', () => {
 
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(result.current.locked).toBe(true);
-    expect(result.current.labelOf('retry')).toBe('Started');
+    expect(result.current.labelOf('retry')).toBe('Retried');
 
     await act(async () => {
       await result.current.run('retry');

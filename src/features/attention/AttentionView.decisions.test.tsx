@@ -55,7 +55,10 @@ const command = (id: string) => ({
   request: { command: 'npm run deploy', agentId: 'forge', sessionKey: 'agent:forge:main', allowedDecisions: ['allow-once', 'deny'] },
 });
 const review = (over: Partial<KanbanTask> = {}) => makeTask({
-  id: 't1', title: 'Rotate the keys', status: 'review', assignee: 'agent:forge', result: 'Rotated.', resultAt: NOW - 9 * MINUTE, updatedAt: NOW - 9 * MINUTE, version: 3, ...over,
+  id: 't1', title: 'Rotate the keys', status: 'review', assignee: 'agent:forge', version: 3, updatedAt: NOW - 9 * MINUTE,
+  result: 'Rotated the keys and verified access with the new keys.', resultAt: NOW - 9 * MINUTE,
+  outcome: { kind: 'success', reason: 'Access verified.', at: NOW - 9 * MINUTE },
+  ...over,
 });
 
 let live: SourceStatus = { state: 'live', checkedAt: NOW };
@@ -165,7 +168,7 @@ describe('an action that did not go through', () => {
   it('is told as what it was when only half of it worked', async () => {
     setTasks([review()]);
     fetchMock.mockImplementation(async (url) => new Response(JSON.stringify(url.endsWith('/reject')
-      ? { ...review({ status: 'todo', version: 5 }), startError: { error: 'invalid_execution_target', details: 'No such agent.' } } : {}), { status: 200 }));
+      ? { ...review({ status: 'todo', version: 5, result: undefined, resultAt: undefined, outcome: undefined }), startError: { error: 'invalid_execution_target', details: 'No such agent.' } } : {}), { status: 200 }));
     open();
     await pass(0);
     await press('Send back', lead()!);

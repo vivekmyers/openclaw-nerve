@@ -151,25 +151,27 @@ function failedCron(overrides: Partial<CronJob> = {}): CronJob {
 }
 
 function reviewTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
+  const resultAt = overrides.resultAt ?? NOW - 20 * MINUTE;
   return {
     id: 't-rev-1',
     title: 'Review API migration',
     status: 'review',
     priority: 'normal',
-    assignee: 'linus',
+    assignee: 'agent:linus',
     createdBy: 'operator',
     createdAt: NOW - 3 * HOUR,
-    updatedAt: NOW - 20 * MINUTE,
+    updatedAt: resultAt,
     version: 1,
     labels: [],
     columnOrder: 0,
     feedback: [],
-    result: 'Migrated routes cleanly.',
-    resultAt: NOW - 20 * MINUTE,
+    result: 'Migrated routes cleanly. 12 tests passed.',
+    resultAt,
+    outcome: { kind: 'success', at: resultAt, reason: 'Route tests passed' },
     run: {
       status: 'done',
-      startedAt: NOW - 40 * MINUTE,
-      endedAt: NOW - 20 * MINUTE,
+      startedAt: resultAt - 20 * MINUTE,
+      endedAt: resultAt,
       sessionKey: 'agent:linus:sub:rev1',
     },
     ...overrides,
@@ -300,6 +302,31 @@ describe('the phone board', () => {
 });
 
 describe('the desktop board', () => {
+  it('counts only executing tasks as working, not queued or unconfirmed runs', () => {
+    const startedAt = NOW - 2 * MINUTE;
+    const phases = ['executing', 'queued', undefined] as const;
+    setSources({
+      tasks: phases.map<KanbanTask>((phase) => ({
+        id: phase ?? 'legacy',
+        title: `Build ${phase ?? 'legacy'} bundle`,
+        status: 'in-progress',
+        priority: 'normal',
+        assignee: 'agent:linus',
+        createdBy: 'operator',
+        createdAt: NOW - HOUR,
+        updatedAt: startedAt,
+        version: 1,
+        labels: [],
+        columnOrder: 0,
+        feedback: [],
+        run: { sessionKey: `agent:linus:subagent:${phase ?? 'legacy'}`, status: 'running', startedAt, phase },
+      })),
+    });
+    show();
+    expect(countsInTopBar()).toContain('1 working');
+    expect(screen.getByTestId('working-slot')).toHaveTextContent('Build executing bundle');
+  });
+
   it('opens the chats of the day when the palette asks for it', () => {
     setSources({ tasks: [reviewTask({ status: 'done' })] });
     show();

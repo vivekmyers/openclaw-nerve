@@ -10,6 +10,7 @@ import {
   GONE_QUIET_MS,
 } from './buildAttention';
 import { seenNames } from './failureKeys';
+import { actionsFor } from './useAttentionActions';
 import type { AttentionInput, AttentionItem, AttentionSource, SourceStatus } from './types';
 import type { CronRunEntry } from './today/buildDay';
 
@@ -39,6 +40,7 @@ function run(overrides: Partial<TaskRunLink> = {}): TaskRunLink {
     sessionKey: 'agent:kim:main',
     startedAt: NOW - 2 * HOUR,
     status: 'running',
+    phase: !overrides.status || overrides.status === 'running' ? 'executing' : undefined,
     ...overrides,
   };
 }
@@ -138,6 +140,35 @@ describe('buildAttention', () => {
     expect(all(brief)).toHaveLength(1);
   });
 
+  it('leaves incomplete reviews open for feedback, without letting their result text authorize approval', () => {
+    const review = task({
+      status: 'review', result: 'Deployed the changes.', resultAt: NOW - HOUR,
+      run: run({ status: 'done', endedAt: NOW - HOUR }),
+      outcome: { kind: 'partial', reason: 'Verification pending', at: NOW - HOUR },
+    });
+    const blocked = buildAttention(input({ tasks: [review] })).decide[0];
+    expect(blocked.detail.approvalReason).toBeTruthy();
+    expect(actionsFor(blocked, true)).toEqual({ primary: null, secondary: 'request-changes' });
+    const verified = task({ ...review, outcome: { kind: 'success', reason: 'Verified deployment', at: NOW - HOUR } });
+    const ready = buildAttention(input({ tasks: [verified] })).decide[0];
+    expect(actionsFor(ready, true).primary).toBe('approve');
+    const waiting = buildAttention(input({ tasks: [{ ...verified, unresolvedPrerequisiteCount: 1 }] })).decide[0];
+    expect(waiting.detail.waitsNote).toBeTruthy();
+    expect(actionsFor(waiting, true)).toEqual({ primary: null, secondary: 'request-changes' });
+  });
+
+  it('offers a read of the original result but no new execution while prerequisites are open', () => {
+    const failed = task({ unresolvedPrerequisiteCount: 2, run: run({ status: 'error', endedAt: NOW - HOUR }) });
+    const missing = task({ id: 'missing', unresolvedPrerequisiteCount: 2, run: run({
+      sessionKey: 'original', status: 'error', endedAt: NOW - HOUR, resultUnavailable: true,
+    }) });
+    const brief = buildAttention(input({ tasks: [failed, missing] }));
+    const byId = Object.fromEntries(brief.blocked.map((item) => [item.sourceId, item]));
+    expect(actionsFor(byId[failed.id], true).primary).toBeNull();
+    expect(actionsFor(byId[missing.id], true).primary).toBe('retry');
+    expect(byId[missing.id].detail.resultRunKey).toBe('original');
+  });
+
   it('an update proposal that changes priority ranks at the requested one', () => {
     const target = task({ id: 'deploy', title: 'Deploy the site', status: 'in-progress', priority: 'normal' });
     const p = proposal({ type: 'update', payload: { id: 'deploy', priority: 'critical' } });
@@ -208,6 +239,32 @@ describe('buildAttention', () => {
     const done = task({ id: 't2', status: 'done', run: run({ status: 'error', endedAt: NOW - HOUR }) });
     const brief = buildAttention(input({ tasks: [moved, done] }));
     expect(all(brief)).toHaveLength(0);
+  });
+
+  it.each(['queued', undefined] as const)('does not count a %s reservation as active or stalled', (phase) => {
+    const tasks = [HOUR, 5 * HOUR].map((age) => task({
+      id: String(age), status: 'in-progress', updatedAt: NOW - age,
+      run: run({ phase, startedAt: NOW - age }),
+    }));
+    expect(all(buildAttention(input({ tasks })))).toEqual([]);
+  });
+
+  it.each(['queued', 'executing', undefined] as const)('preserves linked failures and closed tasks for phase %s', (phase) => {
+    const childSessionKey = 'agent:kim:subagent:missing';
+    const linked = run({ phase, childSessionKey });
+    const source = input({
+      tasks: [task({ status: 'in-progress', run: linked })],
+      agentStatus: { [childSessionKey]: { status: 'ERROR', since: NOW - HOUR } },
+    });
+    for (const sessions of [[], [session({ key: childSessionKey })]]) {
+      const brief = buildAttention({ ...source, sessions });
+      expect(brief.progress).toHaveLength(0);
+      expect(brief.blocked.map((item) => item.kind)).toEqual(['session-failed']);
+      expect(actionsFor(brief.blocked[0], true).primary).toBeNull();
+    }
+    for (const status of ['done', 'cancelled']) {
+      expect(all(buildAttention({ ...source, tasks: [task({ status, run: linked })] }))).toEqual([]);
+    }
   });
 
   it('running task whose session is silent for 3h is gone quiet, not in progress', () => {

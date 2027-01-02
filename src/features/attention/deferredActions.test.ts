@@ -272,6 +272,21 @@ describe('deferred actions', () => {
     expect(last().tasks.get('t1')).toEqual({ to: 'done', how: 'moves', version: 8 });
   });
 
+  it('does not project a new start for blocked feedback, result recovery or a start the server declined', async () => {
+    const publish = vi.fn();
+    const last = () => (publish.mock.lastCall?.[0] as OnTheWay).tasks;
+    const store = createDeferredActions({ publish, send: async () => ({ task: { status: 'todo', version: 5 } }) });
+    store.commit({ ...item('blocked'), ownerId: 'forge', detail: { waitsNote: 'waits for 1' } }, 'request-changes', 'Check again');
+    store.commit({ ...item('recover'), kind: 'task-failed', detail: { resultRunKey: 'run-1' } }, 'retry');
+    store.commit({ ...item('ready'), ownerId: 'forge' }, 'request-changes', 'One more change');
+    expect(last().get('blocked')).toEqual({ to: 'todo', how: 'moves' });
+    expect(last().has('recover')).toBe(false);
+    expect(last().get('ready')).toEqual({ to: 'in-progress', how: 'starts' });
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+    expect(last().get('ready')).toEqual({ to: 'todo', how: 'moves', version: 5 });
+    expect(last().has('recover')).toBe(false);
+  });
+
   it('postAction passes keepalive to fetch only when asked', async () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);

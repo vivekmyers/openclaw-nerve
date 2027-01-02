@@ -224,8 +224,8 @@ export function errorText(action: ActionId, err: unknown): string {
 function taskDecisionOf(action: ActionId, item: AttentionItem): TaskDecision | null {
   switch (action) {
     case 'approve': return { to: 'done', how: 'moves' };
-    case 'request-changes': return item.ownerId ? { to: 'in-progress', how: 'starts' } : { to: 'todo', how: 'moves' };
-    case 'retry': return item.detail.resultRunKey ? null : { to: 'in-progress', how: 'starts' };
+    case 'request-changes': return item.ownerId && !item.detail.waitsNote ? { to: 'in-progress', how: 'starts' } : { to: 'todo', how: 'moves' };
+    case 'retry': return item.detail.resultRunKey || item.detail.waitsNote ? null : { to: 'in-progress', how: 'starts' };
     case 'stop': return { to: 'todo', how: 'stops' };
     default: return null;
   }
@@ -354,7 +354,11 @@ export function createDeferredActions({
         if (done.text) text = done.text;
         sent.set(member.key, { action: sending.action, at, ...(done.text ? { text: done.text } : {}) });
         const decision = done.task && taskDecisionOf(sending.action, member);
-        if (done.task && decision) landed.set(member.sourceId, { ...decision, to: done.task.status, version: done.task.version });
+        if (done.task && decision) {
+          const { status: to, version } = done.task;
+          const how = decision.how === 'starts' && to !== decision.to ? 'moves' : decision.how;
+          landed.set(member.sourceId, { how, to, version });
+        }
       });
       if (ok.length > 0) sentVer += 1;
       if (sending.batch && ok.length > 0) {

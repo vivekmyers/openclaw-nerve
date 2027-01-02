@@ -80,6 +80,8 @@ export interface AttentionItemDetail {
   version?: number;
   /** A finished worker with an unavailable result. Retry must read this run, never launch another. */
   resultRunKey?: string;
+  approvalReason?: string;
+  waitsNote?: string;
   /** Pull request links found in a task's result and notes. */
   links?: EvidenceLink[];
   /** A recovered cron: when the failed run ran. The recovery time is `updatedAt`. */

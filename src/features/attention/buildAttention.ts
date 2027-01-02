@@ -3,6 +3,7 @@
  * ranked brief. Pure: every time comes from `input.now`.
  */
 
+import { approvalReason, waitsNote } from '@/features/kanban/lib/taskState';
 import type { KanbanTask, TaskActor, TaskPriority } from '@/features/kanban/types';
 import type { KanbanProposal } from '@/features/kanban/hooks/useProposals';
 import type { CronJob } from '@/features/workspace/hooks/useCrons';
@@ -173,7 +174,7 @@ function taskItems(input: AttentionInput, sessionsByKey: Map<string, Session>): 
       open: { type: 'task' as const, id: task.id },
     };
 
-    if (task.status === 'review') {
+    if (task.status === 'review' && run?.status !== 'running') {
       // A run that Nerve starts fills the result. An agent that moves its own card reports in a note.
       const result = task.result?.trim() || undefined;
       const note = result ? undefined : newestNote(task, true);
@@ -196,6 +197,8 @@ function taskItems(input: AttentionInput, sessionsByKey: Map<string, Session>): 
           links: taskLinks(task),
           reviewAt: task.reviewAt,
           version: task.version,
+          approvalReason: approvalReason(task),
+          waitsNote: waitsNote(task) || undefined,
         },
       });
       continue;
@@ -215,6 +218,7 @@ function taskItems(input: AttentionInput, sessionsByKey: Map<string, Session>): 
           detail: {
             runStatus: run.status, runEndedAt: run.endedAt, sessionKey: linkedKey, error: run.error,
             version: task.version, resultRunKey: run.resultUnavailable ? run.sessionKey : undefined,
+            waitsNote: waitsNote(task) || undefined,
           },
         });
       }
@@ -244,6 +248,7 @@ function taskItems(input: AttentionInput, sessionsByKey: Map<string, Session>): 
         }
         continue;
       }
+      if (run.phase !== 'executing') continue;
       // Quiet time counts from this run's start, and only while session activity can be observed: over a
       // dropped line it stands as it was when the line went.
       const activity = Math.max(run.startedAt, sessionActivity(sessionsByKey.get(linkedKey ?? '')) ?? task.updatedAt);

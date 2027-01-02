@@ -42,6 +42,8 @@ const subscribe = (handler: (event: { type: 'event'; event: string; payload: unk
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
 function task(overrides: Partial<KanbanTask> = {}): KanbanTask {
+  const resultAt = overrides.resultAt ?? NOW - 90 * MINUTE;
+  const review = (overrides.status ?? 'review') === 'review';
   return {
     id: 't1',
     title: 'Rotate the API keys',
@@ -50,14 +52,15 @@ function task(overrides: Partial<KanbanTask> = {}): KanbanTask {
     assignee: 'agent:forge',
     createdBy: 'operator',
     createdAt: NOW - 20 * HOUR,
-    updatedAt: NOW - 90 * MINUTE,
+    updatedAt: resultAt,
     version: 1,
     labels: [],
     columnOrder: 0,
     feedback: [],
-    result: 'Rotated them.',
-    resultAt: NOW - 90 * MINUTE,
-    run: { sessionKey: 'agent:forge:subagent:keys', startedAt: NOW - 3 * HOUR, endedAt: NOW - 90 * MINUTE, status: 'done' },
+    result: 'Rotated the API keys and verified access with the new keys.',
+    resultAt: review ? resultAt : undefined,
+    outcome: review ? { kind: 'success', reason: 'Access verified.', at: resultAt } : undefined,
+    run: { sessionKey: 'agent:forge:subagent:keys', startedAt: NOW - 3 * HOUR, endedAt: resultAt, status: 'done' },
     ...overrides,
   };
 }
@@ -394,6 +397,18 @@ describe('keyboard triage', () => {
     expect(urls()).toEqual(['/api/kanban/proposals/p1/reject']);
   });
 
+  it('keeps Send back available but blocks approval by button and shortcut without a successful outcome', async () => {
+    setSources({ tasks: [task({ outcome: undefined })] });
+    renderView();
+    expect(within(plate()).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(plate()).getByRole('button', { name: 'Send back' })).toBeEnabled();
+    plate().focus();
+    press('a');
+    expect(screen.queryByTestId('attention-receipt')).toBeNull();
+    await pass();
+    expect(urls()).toEqual([]);
+  });
+
   it('u takes back one decision, however long it is held', () => {
     board();
     renderView();
@@ -418,7 +433,7 @@ expect(screen.getByRole('button', { name: /seen, 1$/ })).toBeInTheDocument();
     expect(within(plate()).getByRole('heading', { level: 2 })).toHaveTextContent('Rotate the logs');
     expect(document.activeElement).toBe(plate());
     press('a');
-    expect(screen.getByTestId('attention-receipt')).toHaveTextContent('Running again. Rotate the logs starts once more.');
+    expect(screen.getByTestId('attention-receipt')).toHaveTextContent('Retry requested. Rotate the logs');
   });
 
   it('c opens the note and r the reply on a collapsed row, opening it first; one field at a time', () => {
@@ -451,7 +466,7 @@ expect(screen.getByRole('button', { name: /seen, 1$/ })).toBeInTheDocument();
   });
 
   it('s stops a working task slot, s again confirms', async () => {
-    setSources({ tasks: [task({ id: 'r1', title: 'Index the archive', status: 'in-progress', result: undefined, updatedAt: NOW - 5 * HOUR, run: { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 5 * HOUR, status: 'running' } })] });
+    setSources({ tasks: [task({ id: 'r1', title: 'Index the archive', status: 'in-progress', result: undefined, updatedAt: NOW - 5 * HOUR, run: { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 5 * HOUR, status: 'running', phase: 'executing' } })] });
     renderView();
     const slot = screen.getAllByTestId('working-slot')[0];
     within(slot).getByRole('button', { name: /Index the archive/ }).focus();

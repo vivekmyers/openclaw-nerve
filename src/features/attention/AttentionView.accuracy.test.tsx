@@ -53,6 +53,8 @@ vi.mock('./execApprovals', async (importOriginal) => {
 vi.mock('@/features/workspace/hooks/useCronRuns', () => ({ useCronRuns: () => cronRunsMock() }));
 
 function makeTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
+  const resultAt = overrides.resultAt ?? NOW - 10 * MINUTE;
+  const review = (overrides.status ?? 'review') === 'review';
   return {
     id: 't1',
     title: 'Review API migration',
@@ -66,8 +68,9 @@ function makeTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
     labels: [],
     columnOrder: 0,
     feedback: [],
-    result: 'Completed review item.',
-    resultAt: NOW - 10 * MINUTE,
+    result: review ? 'Migrated the API and verified all endpoints.' : undefined,
+    resultAt: review ? resultAt : undefined,
+    outcome: review ? { kind: 'success', reason: 'Endpoint checks passed.', at: resultAt } : undefined,
     ...overrides,
   };
 }

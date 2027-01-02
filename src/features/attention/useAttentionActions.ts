@@ -44,7 +44,7 @@ export const ACTION_COPY: Record<ActionId, ActionCopy> = {
   'request-changes': { label: 'Send back', pending: 'Sending back', done: 'Sent back', verb: 'send back' },
   'approve-proposal': { label: 'Approve', pending: 'Approving', done: 'Approved', verb: 'approve' },
   'reject-proposal': { label: 'Reject', pending: 'Rejecting', done: 'Rejected', verb: 'reject' },
-  retry: { label: 'Retry', pending: 'Retrying', done: 'Started', verb: 'retry' },
+  retry: { label: 'Retry', pending: 'Retrying', done: 'Retried', verb: 'retry' },
   stop: { label: 'Stop', pending: 'Stopping', done: 'Stopped', verb: 'stop' },
   'run-cron': { label: 'Run', pending: 'Starting', done: 'Started', verb: 'run' },
   'pause-cron': { label: 'Pause', pending: 'Pausing', done: 'Paused', verb: 'pause' },
@@ -95,6 +95,15 @@ export interface ItemActionSet {
 
 const NONE: ItemActionSet = { primary: null, secondary: null };
 
+function taskActionBlock(item: AttentionItem, action: ActionId): string | undefined {
+  if (action === 'approve') return item.kind === 'review' ? item.detail.approvalReason : 'This task is not in review.';
+  if (action === 'retry') {
+    if (item.kind !== 'task-failed') return 'This task cannot be retried.';
+    if (!item.detail.resultRunKey && item.detail.waitsNote) return `This task ${item.detail.waitsNote}.`;
+  }
+  return undefined;
+}
+
 /** What the operator can do to an item from the brief. Sessions and finishes have no actions yet. */
 export function actionsFor(item: AttentionItem, kanbanEnabled: boolean): ItemActionSet {
   switch (item.kind) {
@@ -107,11 +116,11 @@ export function actionsFor(item: AttentionItem, kanbanEnabled: boolean): ItemAct
       };
     }
     case 'review':
-      return kanbanEnabled ? { primary: 'approve', secondary: 'request-changes' } : NONE;
+      return kanbanEnabled ? { primary: taskActionBlock(item, 'approve') ? null : 'approve', secondary: 'request-changes' } : NONE;
     case 'proposal':
       return kanbanEnabled ? { primary: 'approve-proposal', secondary: 'reject-proposal' } : NONE;
     case 'task-failed':
-      return kanbanEnabled ? { primary: 'retry', secondary: null } : NONE;
+      return kanbanEnabled && !taskActionBlock(item, 'retry') ? { primary: 'retry', secondary: null } : NONE;
     case 'task-running':
     case 'gone-quiet':
       return kanbanEnabled ? { primary: 'stop', secondary: null } : NONE;
@@ -171,7 +180,7 @@ async function sendTaskBack(item: AttentionItem & { reviewImages?: File[] }, not
   }
   const returned = await kanbanPost(
     `/api/kanban/tasks/${encodeURIComponent(item.sourceId)}/reject`,
-    { note, start: true, ...(version === undefined ? {} : { version }) },
+    { note, start: !item.detail.waitsNote, ...(version === undefined ? {} : { version }) },
     keepalive,
   );
   const { startError } = returned;
@@ -194,6 +203,8 @@ export async function postAction(
   rpc?: Rpc,
   { keepalive = false }: { keepalive?: boolean } = {},
 ): Promise<Done | void> {
+  const block = taskActionBlock(item, action);
+  if (block) throw new Error(block);
   const id = encodeURIComponent(item.sourceId);
   const trimmed = note?.trim();
   const decision = APPROVAL_DECISIONS[action];
@@ -350,7 +361,7 @@ export function useItemActions(item: AttentionItem, config: AttentionActionsConf
   const locked = busy !== null || pending !== null || (doneAction !== null && doneAction !== 'run-cron');
   // Approval decisions go over the socket, so they wait while it is down.
   const offline = item.kind === 'approval' && config?.connected === false;
-  const isLocked = (action: ActionId) => locked || doneAction === action || offline;
+  const isLocked = (action: ActionId) => locked || doneAction === action || offline || Boolean(taskActionBlock(item, action));
 
   const clearError = () => {
     setError(null);

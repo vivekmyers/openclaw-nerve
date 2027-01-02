@@ -69,7 +69,15 @@ export function ItemDetails({ item, view, now, summary, summaryAwaited, onComman
       {place && (
         <p className="type-small">Runs {place.cwd && <>in <code>{place.cwd}</code></>}{place.cwd && place.host && ' '}{place.host && <>on {place.host}</>}</p>
       )}
-      {kind === 'review' && large && <p>Ready for your review.</p>}
+      {kind === 'review' && large && !detail.approvalReason && <p>Ready for your review.</p>}
+      {detail.approvalReason && <p>Cannot approve: {detail.approvalReason}</p>}
+      {detail.waitsNote && (
+        <p className="type-small">
+          This task {detail.waitsNote}.{' '}
+          {kind === 'review' ? 'Send back saves your note without starting a run.'
+            : detail.resultRunKey ? 'Retry result only reads the previous run.' : 'Finish the prerequisites before retrying.'}
+        </p>
+      )}
       {detail.error && kind !== 'cron-recovered' && <p className={cn('desk-error', failed && 'text-red-text')}>{detail.error}</p>}
       {next && <p className="type-small">{next}</p>}
       {changes.length > 0 && <ul className="desk-changes">{changes.map((change) => <li key={change}>{change}</li>)}</ul>}

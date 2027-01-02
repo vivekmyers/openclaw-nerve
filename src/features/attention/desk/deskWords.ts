@@ -165,7 +165,7 @@ export function saidOf({ action, item, batch, later, receipt }: Pick<PendingActi
     case 'approve':
       return { strong: 'Approved.', rest: `${item.title} is done.` };
     case 'request-changes':
-      return { strong: 'Sent back.', rest: `${agent} gets your note and goes on with ${item.title}.` };
+      return { strong: 'Sent back.', rest: `Your note goes on ${item.title}.` };
     case 'approve-proposal':
       return { strong: 'Approved.', rest: item.detail.proposalChange ? `${item.title} changes on the board.` : `${item.title} goes on the board.` };
     case 'reject-proposal':
@@ -173,7 +173,7 @@ export function saidOf({ action, item, batch, later, receipt }: Pick<PendingActi
     case 'retry':
       return item.detail.resultRunKey
         ? { strong: 'Reading it again.', rest: `The result of ${item.title} is fetched once more.` }
-        : { strong: 'Running again.', rest: `${item.title} starts once more.` };
+        : { strong: 'Retry requested.', rest: item.title };
     case 'run-cron':
       return { strong: 'Running again.', rest: `${item.title} starts once more.` };
     case 'pause-cron':

@@ -83,6 +83,7 @@ function fakeServer(url: string, init?: RequestInit): Response {
 }
 
 function task(overrides: Partial<KanbanTask> = {}): KanbanTask {
+  const resultAt = overrides.resultAt ?? NOW - 90 * MINUTE;
   return {
     id: 't1',
     title: 'Rotate the API keys',
@@ -91,19 +92,22 @@ function task(overrides: Partial<KanbanTask> = {}): KanbanTask {
     assignee: 'agent:forge',
     createdBy: 'operator',
     createdAt: NOW - 20 * HOUR,
-    updatedAt: NOW - 90 * MINUTE,
+    updatedAt: resultAt,
     version: 1,
     labels: [],
     columnOrder: 0,
     feedback: [],
-    result: 'Rotated them.',
-    resultAt: NOW - 90 * MINUTE,
-    run: { sessionKey: 'agent:forge:subagent:keys', startedAt: NOW - 3 * HOUR, endedAt: NOW - 90 * MINUTE, status: 'done' },
+    result: 'Rotated the API keys. 4 tests passed.',
+    resultAt,
+    outcome: { kind: 'success', at: resultAt, reason: 'Verification checks passed' },
+    run: { sessionKey: 'agent:forge:subagent:keys', startedAt: resultAt - 90 * MINUTE, endedAt: resultAt, status: 'done' },
     ...overrides,
   };
 }
 
-const review = (id: string, title: string, minutesAgo: number) => task({ id, title, resultAt: NOW - minutesAgo * MINUTE, updatedAt: NOW - minutesAgo * MINUTE });
+const review = (id: string, title: string, minutesAgo: number, now = NOW) => task({
+  id, title, resultAt: now - minutesAgo * MINUTE, result: 'Verified the output. 4 tests passed.',
+});
 
 function failedTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
   return task({
@@ -111,6 +115,8 @@ function failedTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
     title: 'Rebuild the index',
     status: 'todo',
     result: undefined,
+    resultAt: undefined,
+    outcome: undefined,
     run: { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 3 * HOUR, endedAt: NOW - 40 * MINUTE, status: 'error', error: 'Tests failed' },
     ...overrides,
   });
@@ -501,7 +507,8 @@ describe('Dismiss', () => {
     read({ ...shown, version: 6, updatedAt: NOW, labels: ['ci'], feedback: [{ at: NOW, by: 'agent:forge', note: 'Rebased.' }] });
     expect(countsInTopBar()).toBe('Nothing needs you');
 
-    read({ ...shown, version: 7, updatedAt: NOW, result: 'Fixed the second race too.', reviewAt: NOW - 5 * MINUTE });
+    const reviewAt = NOW - 5 * MINUTE;
+    read(task({ version: 7, updatedAt: NOW, result: 'Fixed the second race too. 5 tests passed.', resultAt: reviewAt, reviewAt }));
     expect(countsInTopBar()).toBe('1 waiting on you');
     expect(screen.getByTestId('attention-lead')).toHaveTextContent('5m ago');
   });
@@ -1210,8 +1217,8 @@ describe('Later and seen that cannot be read, and the start of the working day',
     parked = [{ key: 'tasks:t-parked:review', wake: 'time', until: T_040000, parkedAt: T_035950 - HOUR }];
     setSources({
       tasks: [
-        { ...review('t-active', 'Active checkout fix', 10), updatedAt: T_035950 - 10 * MINUTE, resultAt: T_035950 - 10 * MINUTE },
-        { ...review('t-parked', 'Parked audit report', 20), updatedAt: T_035950 - 20 * MINUTE, resultAt: T_035950 - 20 * MINUTE },
+        review('t-active', 'Active checkout fix', 10, T_035950),
+        review('t-parked', 'Parked audit report', 20, T_035950),
       ],
       sources: {
         tasks: { state: 'live', checkedAt: T_035950 },
@@ -1236,7 +1243,7 @@ describe('Later and seen that cannot be read, and the start of the working day',
     const START = new Date(2026, 11, 5, 10, 0, 0).getTime();
     vi.setSystemTime(START);
     setSources({
-      tasks: [{ ...review('t-quiet', 'Quiet review item', 5), updatedAt: START - 5 * MINUTE, resultAt: START - 5 * MINUTE }],
+      tasks: [review('t-quiet', 'Quiet review item', 5, START)],
       sources: {
         tasks: { state: 'live', checkedAt: START },
         proposals: { state: 'live', checkedAt: START },

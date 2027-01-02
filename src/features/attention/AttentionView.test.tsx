@@ -82,25 +82,28 @@ vi.mock('@/contexts/GatewayContext', () => ({
 }));
 
 function task(overrides: Partial<KanbanTask> = {}): KanbanTask {
+  const status = overrides.status ?? 'review';
+  const resultAt = overrides.resultAt ?? overrides.run?.endedAt ?? NOW - 90 * MINUTE;
   return {
     id: 't1',
     title: 'Fix the flaky retry test',
-    status: 'review',
+    status,
     priority: 'normal',
     assignee: 'agent:forge',
     createdBy: 'operator',
     createdAt: NOW - 20 * HOUR,
-    updatedAt: NOW - 90 * MINUTE,
+    updatedAt: resultAt,
     version: 1,
     labels: [],
     columnOrder: 0,
     feedback: [],
     result: 'Patched the retry backoff and reran the suite.',
-    resultAt: NOW - 90 * MINUTE,
+    resultAt: status === 'review' ? resultAt : undefined,
+    outcome: status === 'review' ? { kind: 'success', reason: 'Retry suite passed.', at: resultAt } : undefined,
     run: {
       sessionKey: 'agent:forge:subagent:fix',
-      startedAt: NOW - 3 * HOUR,
-      endedAt: NOW - 90 * MINUTE,
+      startedAt: resultAt - 90 * MINUTE,
+      endedAt: resultAt,
       status: 'done',
     },
     ...overrides,
@@ -216,7 +219,7 @@ function runningTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
     status: 'in-progress',
     result: undefined,
     updatedAt: NOW - 10 * MINUTE,
-    run: { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 10 * MINUTE, status: 'running' },
+    run: { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 10 * MINUTE, status: 'running', phase: 'executing' },
     ...overrides,
   });
 }
@@ -401,6 +404,19 @@ describe('AttentionView', () => {
     expect(screen.queryByText(/pick something you like/)).not.toBeInTheDocument();
   });
 
+  it.each(['queued', undefined] as const)('does not count a task with phase %s as working until execution is confirmed', (phase) => {
+    const run = { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 10 * MINUTE, status: 'running' as const };
+    setSources({ tasks: [runningTask({ run: { ...run, phase } })] });
+    const { rerenderWith } = renderView();
+    expect(countsInTopBar()).not.toMatch(/working/);
+    expect(screen.queryByTestId('working-slot')).toBeNull();
+
+    setSources({ tasks: [runningTask()] });
+    rerenderWith({});
+    expect(countsInTopBar()).toBe('1 working');
+    expect(screen.getByTestId('working-slot')).toHaveTextContent('Index the archive');
+  });
+
   it('lists the runs with who and for how long, who is idle below, and opens the task or the chat of one', () => {
     sessionMock.mockReturnValue({
       sessions: [
@@ -412,7 +428,7 @@ describe('AttentionView', () => {
       agentStatus: {},
       busyState: { 'agent:kim:telegram:direct:9': true },
     } as never);
-    setSources({ tasks: [runningTask({ run: { sessionKey: 'agent:forge:subagent:x1', startedAt: NOW - 32 * MINUTE, status: 'running' } })] });
+    setSources({ tasks: [runningTask({ run: { sessionKey: 'agent:forge:subagent:x1', startedAt: NOW - 32 * MINUTE, status: 'running', phase: 'executing' } })] });
     gatewayMock.mockReturnValue({ connectionState: 'connected', rpc: async () => ({}), subscribe: () => () => {} } as never);
 const { onOpen } = renderView();
 
@@ -537,7 +553,7 @@ const { onOpen } = renderView();
     vi.stubGlobal('fetch', fetchMock);
     sessionMock.mockReturnValue({ sessions: FLEET, sessionsLoading: false, agentStatus: {}, busyState: {} } as never);
     const value = setSources({
-      tasks: [runningTask({ updatedAt: NOW - 5 * HOUR, run: { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 5 * HOUR, status: 'running' } })],
+      tasks: [runningTask({ updatedAt: NOW - 5 * HOUR, run: { sessionKey: 'agent:forge:subagent:index', startedAt: NOW - 5 * HOUR, status: 'running', phase: 'executing' } })],
     });
     const { onOpen } = renderView();
 
@@ -604,7 +620,7 @@ const { onOpen } = renderView();
       ...Array.from({ length: 12 }, (_, i) => `- Point ${i + 1}`),
     ].join('\n');
     const noted = (overrides: Partial<KanbanTask> = {}) => task({
-      result: undefined, resultAt: undefined, run: undefined, reviewAt: NOW - HOUR, assignee: undefined,
+      result: undefined, resultAt: undefined, run: undefined, outcome: undefined, reviewAt: NOW - HOUR, assignee: undefined,
       feedback: [
         { at: NOW - 3 * HOUR, by: 'agent:forge', note: 'Started on it.' },
         { at: NOW - 2 * HOUR, by: 'agent:kim', note: NOTE },
@@ -1310,7 +1326,7 @@ const { onOpen } = renderView();
       const lead = screen.getByTestId('attention-lead');
       expect(lead).toHaveTextContent('Rebuild the index');
       fireEvent.click(within(lead).getByRole('button', { name: 'Retry' }));
-      expect(screen.getByTestId('attention-receipt')).toHaveTextContent('Running again. Rebuild the index starts once more.');
+      expect(screen.getByTestId('attention-receipt')).toHaveTextContent('Retry requested. Rebuild the index');
       await pass();
 
       expect(value.refresh).toHaveBeenCalledTimes(1);
@@ -1395,7 +1411,7 @@ const { onOpen } = renderView();
       await pass();
 
       await pass(500);
-      setSources({ tasks: [task({ status: 'in-progress' })], sources: answered(), refresh: value.refresh });
+      setSources({ tasks: [runningTask({ id: 't1', title: 'Fix the flaky retry test' })], sources: answered(), refresh: value.refresh });
       rerenderWith({});
       await pass(500);
       setSources({ tasks: [task()], sources: answered(), refresh: value.refresh });
@@ -1878,7 +1894,7 @@ describe('What happened summaries', () => {
         status: 'in-progress',
         result: undefined,
         updatedAt: NOW - 10 * MINUTE,
-        run: { sessionKey: RUNNING, startedAt: NOW - 10 * MINUTE, status: 'running' },
+        run: { sessionKey: RUNNING, startedAt: NOW - 10 * MINUTE, status: 'running', phase: 'executing' },
       }),
     ];
   }

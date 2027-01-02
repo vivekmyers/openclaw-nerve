@@ -126,7 +126,7 @@ function reviewTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
     title: 'Review API migration',
     status: 'review',
     priority: 'normal',
-    assignee: 'linus',
+    assignee: 'agent:linus',
     createdBy: 'operator',
     createdAt: NOW - 3 * HOUR,
     updatedAt: NOW - 20 * MINUTE,
@@ -134,8 +134,9 @@ function reviewTask(overrides: Partial<KanbanTask> = {}): KanbanTask {
     labels: [],
     columnOrder: 0,
     feedback: [],
-    result: 'Migrated routes cleanly.',
+    result: 'Migrated routes cleanly. 12 tests passed.',
     resultAt: NOW - 20 * MINUTE,
+    outcome: { kind: 'success', at: NOW - 20 * MINUTE, reason: 'Route tests passed' },
     run: {
       status: 'done',
       startedAt: NOW - 40 * MINUTE,
@@ -567,6 +568,19 @@ describe('Desk keyboard shortcuts & reduced motion', () => {
       restoreMatchMedia();
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     }
+  });
+
+  it.each([
+    ['no outcome', { outcome: undefined }],
+    ['no substantive result', { result: '   ' }],
+  ] as const)('a cannot approve a review with %s', (_, overrides) => {
+    setSources([reviewTask(overrides)]);
+    render(<AttentionView active compact={false} kanbanEnabled onOpen={vi.fn()} />);
+    const lead = screen.getByTestId('attention-lead');
+    expect(lead).toHaveTextContent('Review API migration');
+    lead.focus();
+    fireEvent.keyDown(lead, { key: 'a' });
+    expect(screen.queryByTestId('attention-receipt')).toBeNull();
   });
 
   it('blocks board shortcuts behind open modal overlays and allows only Escape or ? while shortcuts panel is open', () => {

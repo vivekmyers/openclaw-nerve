@@ -80,8 +80,9 @@ function buildSeededFixture(now: number): SeededFixture {
       labels: ['desk'],
       columnOrder: i,
       feedback: [],
-      result: `Opened PR #${410 + i}.`,
+      result: `Opened PR #${410 + i}. 12 tests passed.`,
       resultAt: at,
+      outcome: { kind: 'success', at, reason: 'PR checks passed' },
       run: { sessionKey: `agent:${ag.id}:subagent:review-${i}`, startedAt: at - 30 * MIN, endedAt: at, status: 'done' },
     });
   }
@@ -120,7 +121,7 @@ function buildSeededFixture(now: number): SeededFixture {
       labels: ['perf'],
       columnOrder: 20 + i,
       feedback: [],
-      run: { sessionKey: `agent:${ag.id}:subagent:task-run-${i}`, startedAt, status: 'running' },
+      run: { sessionKey: `agent:${ag.id}:subagent:task-run-${i}`, startedAt, status: 'running', phase: 'executing' },
     });
   }
   for (let i = 0; i < 20; i++) {
@@ -584,9 +585,19 @@ describe('what the Desk may cost', () => {
 
     // Stagger proposals by 25ms (realistic network timing) and mutate ONLY 1 task
     proposalsDelayMs = 25;
+    const at = BASE_NOW + 5_000;
     tasksPayload = fixture.tasks.map((t) =>
       t.id === 'task-todo-0'
-        ? { ...t, status: 'review', updatedAt: BASE_NOW + 5_000, version: 2, result: 'Ready for review.' }
+        ? {
+          ...t,
+          status: 'review',
+          updatedAt: at,
+          version: 2,
+          result: 'Implemented the backlog change. 12 tests passed.',
+          resultAt: at,
+          outcome: { kind: 'success', at, reason: 'Regression tests passed' },
+          run: { sessionKey: 'agent:forge:subagent:todo-0', startedAt: BASE_NOW, endedAt: at, status: 'done' },
+        }
         : t,
     );
 

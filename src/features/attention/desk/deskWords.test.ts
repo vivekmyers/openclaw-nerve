@@ -61,7 +61,8 @@ describe('the line an answered row leaves', () => {
     expect(said('approval', 'allow-once', { title: 'npm', detail: { command: 'npm run a && npm run b' } })).toBe('Allowed once. Forge can run the command.');
     expect(said('approval', 'deny', command)).toBe('Denied. Forge does not run the command.');
     expect(said('review', 'approve')).toBe('Approved. Retry fix is done.');
-    expect(said('review', 'request-changes')).toBe('Sent back. Forge gets your note and goes on with Retry fix.');
+    expect(said('review', 'request-changes')).toBe('Sent back. Your note goes on Retry fix.');
+    expect(said('task-failed', 'retry')).toBe('Retry requested. Retry fix');
     expect(said('proposal', 'approve-proposal')).toBe('Approved. Retry fix goes on the board.');
     expect(said('proposal', 'reject-proposal')).toBe('Rejected. Retry fix does not go on the board.');
     expect(said('proposal', 'reject-proposal', { detail: { proposalChange: 'Raises its priority' } })).toBe('Rejected. Retry fix stays as it is.');
