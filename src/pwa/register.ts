@@ -8,6 +8,7 @@
  */
 
 import { Workbox } from 'workbox-window';
+import { startBuildVersionWatch } from './buildVersion';
 import { isNerveAndroidApp } from './nerveAndroid';
 import { readOnlineStatus } from './online';
 import { isFetchingAhead } from './quietImport';
@@ -104,6 +105,17 @@ function reloadOntoNewBuild(): void {
   reloadPage();
 }
 
+
+/** Reaction to the build watcher: reload when safe, else show the notice. */
+function notifyServedBuildChanged(): void {
+  if (!readOnlineStatus()) return;
+  if (mayReloadUnasked()) {
+    reloadOntoNewBuild();
+  } else {
+    setStatus('update-available');
+  }
+}
+
 /** Production builds only: the dev server serves modules, not hashed chunks. */
 function recoverWithoutWorker(): void {
   if (!import.meta.env.PROD) return;
@@ -123,6 +135,15 @@ function recoverWithoutWorker(): void {
 export function registerServiceWorker(): void {
   if (workbox) return;
   watchTypedText();
+
+  // Poll the served shell for a new build (about once a minute). A window
+  // that sits open and visible never hits the hourly SW update check, so a
+  // rebuild used to stay invisible to it. When nothing on the page would be
+  // lost, reload straight onto the new build; otherwise surface the same
+  // "Update available" notice the worker flow uses.
+  if (import.meta.env.PROD) {
+    startBuildVersionWatch({ onChange: notifyServedBuildChanged });
+  }
 
   const hasServiceWorker =
     typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
