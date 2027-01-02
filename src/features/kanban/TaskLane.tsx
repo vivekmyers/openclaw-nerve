@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useState, type ReactNode } from 'react';
 import { WordButton } from '@/components/ui/WordButton';
 import { numberWord } from '@/lib/text/lists';
 import type { TaskStatus } from './types';
@@ -35,6 +35,14 @@ interface TaskLaneProps {
   helpId?: string;
 }
 
+/** Ready cards first, then the ones with an open prerequisite; order within each group is kept. */
+export function blockedLast<T>(cards: readonly T[], waitsFor: (task: T) => string | undefined): T[] {
+  const ready: T[] = [];
+  const blocked: T[] = [];
+  for (const task of cards) (waitsFor(task) === undefined ? ready : blocked).push(task);
+  return [...ready, ...blocked];
+}
+
 /**
  * A lane of the panel: its name in the margin and its cards beside it, 50 at a time. The attributes
  * named data- tell Carry where things are.
@@ -43,7 +51,11 @@ export const TaskLane = memo(function TaskLane({
   status, title, cards, people, onOpen, moves, waitsFor, pickedId, folded, onFold, note, first, over, carriedId, hand, helpId,
 }: TaskLaneProps) {
   const [limit, setLimit] = useState(CARDS_PER_PAGE);
-  const drawn = folded ? [] : cards.slice(0, limit);
+  // In To do, cards that still wait on an open task go under their own heading, after the ones that can start now.
+  const ordered = status === 'todo' ? blockedLast(cards, waitsFor) : cards;
+  const drawn = folded ? [] : ordered.slice(0, limit);
+  const firstBlocked = status === 'todo' ? drawn.findIndex((task) => waitsFor(task) !== undefined) : -1;
+  const blockedCount = firstBlocked < 0 ? 0 : cards.filter((task) => waitsFor(task) !== undefined).length;
   const more = folded ? 0 : cards.length - drawn.length;
   const foldWord = folded ? `Show ${numberWord(cards.length)}` : 'Hide';
   return (
@@ -57,9 +69,14 @@ export const TaskLane = memo(function TaskLane({
       </div>
       <div className="task-lane-cards" data-list="" data-before={0} data-count={cards.length}>
         {first && <div data-first="">{first}</div>}
-        {drawn.map((task) => (
+        {drawn.map((task, index) => (
+          <Fragment key={task.id}>
+          {index === firstBlocked && (
+            <p className="lane-note task-lane-blocked type-small" data-blocked="" role="heading" aria-level={4}>
+              Blocked, waiting on other tasks ({blockedCount})
+            </p>
+          )}
           <DraggableCard
-            key={task.id}
             form="low"
             task={task}
             person={people.of(task)}
@@ -70,6 +87,7 @@ export const TaskLane = memo(function TaskLane({
             picked={task.id === pickedId}
             hand={task.id === carriedId ? hand : null}
           />
+          </Fragment>
         ))}
         {folded && cards.length > 0 && <p className="lane-note type-small">{foldedWords(cards)}</p>}
         {cards.length === 0 && !first && (typeof note === 'string' ? <p className="lane-note type-small">{note}</p> : note)}

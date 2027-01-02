@@ -36,6 +36,12 @@
   .task-stack[data-carrying] :is(.task-lane-margin, .lane-note) {
     transition: transform var(--motion-settle) var(--motion-ease);
   }
+  .task-lane-blocked {
+    margin-top: 0.75rem;
+    padding-top: 0.5rem;
+    border-top: 1px dashed color-mix(in oklab, currentColor 25%, transparent);
+  }
+
   .task-lane-margin {
     position: relative;
     align-self: start;
