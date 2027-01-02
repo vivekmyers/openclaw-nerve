@@ -262,7 +262,7 @@ function NerveBoard({
         </p>
       )}
       {ready && graph && creating && <div className="board-newtask">{newTaskCard}</div>}
-      {ready && graph && <ReadyPanel tasks={rows} onOpen={open} />}
+      {ready && graph && <ReadyPanel tasks={rows} onOpen={(id) => { const task = rows.find((row) => row.id === id); if (task) openLinked(task); }} />}
       {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} boardName="Nerve" suggested={autoLink.deps} agents={agents.map(({ id, name }) => ({ id, name: name ?? id }))} actions={dagActions} onOpen={(id) => id.startsWith('proposal:') ? setGraphProposal(id.slice(9)) : setSelection({ id, reveal: true })} /></div>}
       {ready && !graph && !nothingMatches && (
         <KanbanBoard
