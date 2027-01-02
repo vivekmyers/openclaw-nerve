@@ -1,3 +1,4 @@
+import type { TaskFollowUp } from '../types';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Keycap } from '@/components/ui/Keycap';
@@ -14,13 +15,17 @@ interface YourCallProps {
   note: string;
   onNote: (note: string) => void;
   onAttachImages: (files: File[]) => Promise<void>;
-  onApprove: () => void;
+  onApprove?: (followUp?: TaskFollowUp) => void | Promise<void>;
   onSendBack: (note: string) => void;
 }
 
 /** Approve the result, or send it back with what to change. The one you are about to press is blue. */
 export function YourCall({ agentName, main, note, onNote, onAttachImages, onApprove, onSendBack }: YourCallProps) {
   const changes = useChanges();
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [asked, setAsked] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState('');
@@ -73,7 +78,7 @@ export function YourCall({ agentName, main, note, onNote, onAttachImages, onAppr
           }
           if (!files.length) return;
           event.preventDefault();
-          if (uploading || changes['aria-disabled']) return;
+          if (uploading || saving || changes['aria-disabled']) return;
           sendAfterUpload.current = false;
           setUploading(true);
           setFailed(false);
@@ -95,7 +100,7 @@ export function YourCall({ agentName, main, note, onNote, onAttachImages, onAppr
           if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
           event.preventDefault();
           event.stopPropagation();
-          if (changes['aria-disabled']) return;
+          if (saving || changes['aria-disabled']) return;
           if (uploading) sendAfterUpload.current = 'asked';
           else sendBack();
         }}
@@ -104,11 +109,12 @@ export function YourCall({ agentName, main, note, onNote, onAttachImages, onAppr
       {message && <p role={failed ? 'alert' : 'status'} className="type-text">{message}</p>}
       {missing && <p id="your-call-missing" role="alert" className="type-text mt-[0.5333rem] text-red-text">Say what to change first.</p>}
       <div className="mt-[0.8rem] flex gap-[0.5333rem]">
-        <Button {...changes} disabled={uploading} variant={main && !written ? 'main' : 'outline'} onClick={onApprove}>Approve</Button>
+        {onApprove &&         <Button {...changes} disabled={uploading || saving} variant={main && !written ? 'main' : 'outline'} onClick={() => onApprove()}>Approve</Button>}
+        {onApprove &&         <Button {...changes} disabled={uploading || saving} variant="outline" aria-expanded={adding} onClick={() => setAdding(!adding)}>Add follow-up</Button>}
         <Button
           {...changes}
-          disabled={uploading}
-          variant={main && written ? 'main' : 'outline'}
+          disabled={uploading || saving}
+          variant={main && (written || !onApprove) ? 'main' : 'outline'}
           title="Send back (⌘↵ in the note)"
           aria-keyshortcuts="Meta+Enter"
           onClick={sendBack}
@@ -117,6 +123,15 @@ export function YourCall({ agentName, main, note, onNote, onAttachImages, onAppr
           <Keycap>⌘↵</Keycap>
         </Button>
       </div>
+      {onApprove && adding && <div className="mt-3 grid gap-2">
+        <TextBox rows={1} autoFocus aria-label="Follow-up title" placeholder="Follow-up title" maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} />
+        <TextBox rows={2} aria-label="Follow-up description" placeholder="Description (optional)" maxLength={10000} value={description} onChange={(event) => setDescription(event.target.value)} />
+        <Button {...changes} variant="main" disabled={uploading || saving || !title.trim()} onClick={async () => {
+          setSaving(true);
+          try { await onApprove({ title: title.trim(), description: description.trim() || undefined }); }
+          finally { setSaving(false); }
+        }}>Approve &amp; add follow-up</Button>
+      </div>}
     </PanelPart>
   );
 }

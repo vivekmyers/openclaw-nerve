@@ -15,9 +15,11 @@ import { KanbanBoard } from './KanbanBoard';
 import { KanbanHeader } from './KanbanHeader';
 import { NewTaskCard } from './NewTaskCard';
 import { WorkboardDag, type DagActions } from './WorkboardDag';
+import { ReadyPanel } from './ReadyPanel';
 import { taskRequests } from './lib/taskRequests';
 import { WorkboardView } from './WorkboardView';
 import { localDagCards } from './lib/localDag';
+import { useCloseAside } from './hooks/useCloseAside';
 import { useLocalAutoLink } from './hooks/useLocalAutoLink';
 import { NO_FILTERS, type KanbanFilters } from './hooks/useKanban';
 import { useProposals } from './hooks/useProposals';
@@ -147,6 +149,9 @@ function NerveBoard({
 
   const close = useCallback(() => setSelection(null), []);
   useBackHandler(selection !== null, close);
+  const aside = useRef<HTMLElement>(null);
+  // A press on the board, away from the page, puts it away
+  useCloseAside(aside, selection !== null, close);
   useEffect(() => {
     if (!selectedId) return;
     const onKey = (event: KeyboardEvent) => {
@@ -172,14 +177,16 @@ function NerveBoard({
   const taskTitles = useMemo(() => Object.fromEntries(rows.map((task) => [task.id, task.title])), [rows]);
   const load = usePanelLoad({ words: PANEL_WORDS.tasks, known: ready, error: ready ? null : error, retry: () => void fetchTasks() });
   const [graph, setGraph] = useState(false);
+  const [graphProposal, setGraphProposal] = useState<string | null>(null);
+  useEffect(() => { if (graphProposal) setGraphProposal(null); }, [graphProposal]);
   // `v`, or g then g
   useEffect(() => {
     const toggle = () => setGraph((shown) => !shown);
     window.addEventListener(TOGGLE_GRAPH_EVENT, toggle);
     return () => window.removeEventListener(TOGGLE_GRAPH_EVENT, toggle);
   }, []);
-  const dagCards = useMemo(() => (graph ? localDagCards(rows) : []), [graph, rows]);
-  const autoLink = useLocalAutoLink(rows, board.updateTask);
+  const dagCards = useMemo(() => (graph ? localDagCards(rows, proposals) : []), [graph, rows, proposals]);
+  const autoLink = useLocalAutoLink(rows, board.updateTask, filtered || loading || !!error);
   const { updateTask, fetchTasks: refetch } = board;
   const dagActions = useMemo<DagActions>(() => ({
     waitFor: async (id, prerequisite) => {
@@ -205,6 +212,8 @@ function NerveBoard({
     },
   }), [updateTask, refetch, rows]);
   const nothingMatches = ready && !loading && rows.length === 0 && filtered && !creating;
+  // The new-task card belongs to the lane it will land in, and stands above the graph when that is shown.
+  const newTaskCard = creating ? <NewTaskCard agents={agents} agentId={getRootAgentId(currentSession)} onAdd={addTask} onClose={closeNewTask} /> : null;
 
   return (
     <div ref={root} className="task-board" data-open={selectedId ? '' : undefined}>
@@ -233,7 +242,7 @@ function NerveBoard({
         onGraphChange={setGraph}
         autoLink={autoLink.enabled}
         onAutoLinkChange={autoLink.setEnabled}
-        highlightProposalId={initialProposalId}
+        highlightProposalId={graphProposal ?? initialProposalId}
       />
       {error && rows.length > 0 && (
         <p role="alert" className="board-note type-small">
@@ -247,7 +256,14 @@ function NerveBoard({
           <PanelLead title="No task matches" note="Nothing fits the search or the priority you set." action={<Button size="row" onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button>} />
         </div>
       )}
-      {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} boardName="Nerve" suggested={autoLink.deps} agents={agents.map(({ id, name }) => ({ id, name: name ?? id }))} actions={dagActions} onOpen={(id) => setSelection({ id, reveal: true })} /></div>}
+      {ready && graph && autoLink.enabled && (autoLink.error || filtered) && (
+        <p className="board-note type-small" role="status">
+          {autoLink.error ? `Auto-link failed: ${autoLink.error}` : 'Clear filters to resume saving inferred links.'}
+        </p>
+      )}
+      {ready && graph && creating && <div className="board-newtask">{newTaskCard}</div>}
+      {ready && graph && <ReadyPanel tasks={rows} onOpen={open} />}
+      {ready && graph && <div className="board-scroll"><WorkboardDag loose cards={dagCards} boardName="Nerve" suggested={autoLink.deps} agents={agents.map(({ id, name }) => ({ id, name: name ?? id }))} actions={dagActions} onOpen={(id) => id.startsWith('proposal:') ? setGraphProposal(id.slice(9)) : setSelection({ id, reveal: true })} /></div>}
       {ready && !graph && !nothingMatches && (
         <KanbanBoard
           board={board}
@@ -255,14 +271,11 @@ function NerveBoard({
           selectedId={selectedId}
           reveal={selection?.reveal}
           onCreateTask={openNewTask}
-          newTask={creating ? {
-            status: newIn,
-            card: <NewTaskCard agents={agents} agentId={getRootAgentId(currentSession)} onAdd={addTask} onClose={closeNewTask} />,
-          } : null}
+          newTask={creating ? { status: newIn, card: newTaskCard } : null}
         />
       )}
       {selectedId && (
-        <aside className="board-aside" aria-label={taskTitles[selectedId] ?? 'Task'}>
+        <aside ref={aside} className="board-aside" aria-label={taskTitles[selectedId] ?? 'Task'}>
           <RuleNode className="left-[-0.5px] top-[-0.5px]" />
           <RuleNode className="left-[-0.5px] top-[calc(100%+0.5px)]" />
           <TaskPage

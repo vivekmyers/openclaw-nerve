@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentIdentityProvider } from '@/features/identity/agentIdentity';
@@ -86,6 +86,15 @@ describe('OpenClaw Workboard', () => {
     await user.click(screen.getByRole('button', { name: 'Show completed' }));
     expect(screen.getByRole('region', { name: 'Done' })).toHaveTextContent('Inspect three');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('closes the details of a card when a press lands on the list', async () => {
+    const user = userEvent.setup();
+    render(<KanbanPanel />);
+    await user.click(await screen.findByRole('button', { name: /Inspect one/ }));
+    expect(screen.getByRole('complementary')).toBeVisible();
+    fireEvent.pointerDown(screen.getByRole('searchbox', { name: 'Search tasks' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('keeps filters usable and counts provisional until the last page arrives', async () => {

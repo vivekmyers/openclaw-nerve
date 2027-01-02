@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ChevronLeft, Link, Network, Plus, RefreshCw, SquareKanban } from 'lucide-react';
 import { CREATE, WorkboardCardEdits, WorkboardDraft, useWorkboardWrites, type WorkboardWrites } from './WorkboardEdits';
 import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
@@ -10,10 +10,12 @@ import { useBackHandler } from '@/hooks/useBackHandler';
 import { TOGGLE_GRAPH_EVENT } from '@/hooks/useAppKeys';
 import { useMinute } from '@/hooks/useMinute';
 import { formatClock, formatDate } from '@/lib/timeWords';
+import { WorkboardPriorityChip } from './ToneChip';
 import { LaneNames } from './LaneNames';
 import { useGatewayOptional } from '@/contexts/GatewayContext';
 import { WorkboardDag, type DagActions } from './WorkboardDag';
 import { useTriageDeps } from './hooks/useTriageDeps';
+import { useCloseAside } from './hooks/useCloseAside';
 import './workboard-dag.css';
 import { useWorkboard, type Workboard } from './hooks/useWorkboard';
 import { People } from './lib/people';
@@ -153,7 +155,10 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
     setSelection({ id, boardId });
   }, []);
   const close = useCallback(() => setSelection(null), []);
+  const aside = useRef<HTMLElement>(null);
   useBackHandler(active && selection !== null, close);
+  // A press on the list or the graph, away from the page, puts the page away
+  useCloseAside(aside, selection !== null, close);
   useEffect(() => {
     if (selection || !opener.current) return;
     if (active) {
@@ -206,7 +211,7 @@ function RemoteBoard({ active, board, stacked, onOpenBoard }: RemoteBoardProps) 
           </div>
         )}
       </div>
-      {selection && <WorkboardDetails card={selected ?? undefined} list={list} onClose={close} writes={writes} agents={agents} />}
+      {selection && <WorkboardDetails asideRef={aside} card={selected ?? undefined} list={list} onClose={close} writes={writes} agents={agents} />}
     </div>
   );
 }
@@ -258,8 +263,8 @@ function WorkboardLane({ status, cards, list, onOpen }: {
   );
 }
 
-function WorkboardDetails({ card, list, onClose, writes, agents }: {
-  card?: WorkboardCard; list: CardList; onClose: () => void; writes?: WorkboardWrites; agents: ReturnType<typeof useAgents>;
+function WorkboardDetails({ asideRef, card, list, onClose, writes, agents }: {
+  asideRef?: Ref<HTMLElement>; card?: WorkboardCard; list: CardList; onClose: () => void; writes?: WorkboardWrites; agents: ReturnType<typeof useAgents>;
 }) {
   const now = useMinute();
   const back = useRef<HTMLButtonElement>(null);
@@ -267,7 +272,7 @@ function WorkboardDetails({ card, list, onClose, writes, agents }: {
   const person = card?.agentId ? list.people.agent(card.agentId) : null;
   const when = (at: number) => `${formatDate(at, now)} at ${formatClock(at)}`;
   return (
-    <aside className="board-aside" aria-label={card?.title ?? 'Task details'} data-owns-escape="" onKeyDown={(event) => {
+    <aside ref={asideRef} className="board-aside" aria-label={card?.title ?? 'Task details'} data-owns-escape="" onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
@@ -283,7 +288,7 @@ function WorkboardDetails({ card, list, onClose, writes, agents }: {
               <dt>Status</dt><dd>{LANES[card.status]}</dd>
               <dt>Board</dt><dd>{list.names.get(card.boardId) ?? card.boardId}</dd>
               <dt>Agent</dt><dd>{person ? <><AgentKey decorative size={22} agentId={card.agentId} name={person.name} letters={person.letters} /> {person.name} ({card.agentId})</> : 'Unassigned'}</dd>
-              <dt>Priority</dt><dd>{card.priority}</dd>
+              <dt>Priority</dt><dd><WorkboardPriorityChip priority={card.priority} /></dd>
               {card.labels.length > 0 && <><dt>Labels</dt><dd>{card.labels.join(', ')}</dd></>}
               <dt>Task ID</dt><dd>{card.id}</dd>
               {card.createdAt > 0 && <><dt>Created</dt><dd>{when(card.createdAt)}</dd></>}

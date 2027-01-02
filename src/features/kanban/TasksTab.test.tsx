@@ -29,7 +29,7 @@ vi.mock('@/features/markdown/MarkdownRenderer', () => ({ MarkdownRenderer: ({ co
 import { TasksTab } from './TasksTab';
 
 const task = (id: string, change: Partial<KanbanTask> = {}) => makeTask({ id, creationId: `c-${id}`, title: `Task ${id}`, ...change });
-const inReview = (id = 'r', change: Partial<KanbanTask> = {}) => task(id, { status: 'review', assignee: 'agent:ada', description: 'Do it.', result: 'It is done. All of it.', resultAt: 5, run: { ...running, status: 'done' }, ...change });
+const inReview = (id = 'r', change: Partial<KanbanTask> = {}) => task(id, { status: 'review', assignee: 'agent:ada', description: 'Do it.', result: 'It is done. All of it.', resultAt: 5, run: { ...running, status: 'done' }, outcome: { kind: 'success', at: 5, reason: 'The signup checks passed.' }, ...change });
 const atWork = (id = 'w', change: Partial<KanbanTask> = {}) => task(id, { status: 'in-progress', assignee: 'agent:ada', run: { ...running, startedAt: Date.now() }, ...change });
 const question = { id: 'q', sessionKey: 'agent:ada:subagent:1', createdAtMs: 1, status: 'pending', questions: [{ questionId: 'a', header: '', question: 'Which form?', options: [] }] } as unknown as QuestionPrompt;
 

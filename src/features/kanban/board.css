@@ -243,6 +243,8 @@
 
   /* === Board === */
   .task-board {
+    --board-inset: calc(24 * var(--u));
+    --board-space: calc(16 * var(--u));
     position: relative;
     display: flex;
     flex: 1 1 auto;
@@ -259,8 +261,17 @@
     align-items: center;
     gap: calc(12 * var(--u)) calc(8 * var(--u));
     min-height: calc(84 * var(--u));
-    padding: calc(16 * var(--u)) calc(24 * var(--u));
+    padding: var(--board-space) var(--board-inset);
     border-bottom: 1px solid var(--color-bar-line);
+  }
+  /* The card for a new task stands above the graph, where there are no lanes to hold it */
+  .board-newtask {
+    flex: none;
+    padding: calc(12 * var(--u)) calc(16 * var(--u));
+    border-bottom: 1px solid var(--color-bar-line);
+  }
+  .board-newtask > .new-task {
+    max-width: calc(46rem);
   }
   .board-scroll {
     display: flex;
@@ -272,6 +283,10 @@
     scrollbar-width: thin;
     scrollbar-color: var(--color-edge) transparent;
     scroll-padding: calc(58 * var(--u)) calc(10 * var(--u)) calc(10 * var(--u));
+  }
+  .task-board:not(.workboard) > .board-scroll:has(> .workboard-note) {
+    flex-direction: column;
+    padding: var(--board-space) var(--board-inset);
   }
   /* Equal lanes that fill the board, or stand at their least width and scroll sideways. Their width
      comes from their number alone, never from what lies in them. */
@@ -518,8 +533,9 @@
     }
   }
   @media (max-width: 639px) {
-    .board-strip {
-      padding: calc(12 * var(--u)) calc(16 * var(--u));
+    .task-board {
+      --board-inset: calc(16 * var(--u));
+      --board-space: calc(12 * var(--u));
     }
     /* The title and the tools share a line, and the search has the next one */
     .board-tools {
@@ -551,4 +567,55 @@
 .task-card .type-small:not(.card-asks) {
   line-height: calc(19.5 * var(--u));
   letter-spacing: calc(-0.35 * var(--u));
+}
+
+.ready-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule, rgba(128, 128, 128, 0.25));
+}
+
+.ready-panel-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.ready-panel-head {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ready-panel-none {
+  opacity: 0.7;
+}
+
+.ready-panel-wait {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ready-panel-reason {
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ready-panel-card {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
 }

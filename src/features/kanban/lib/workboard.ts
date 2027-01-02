@@ -12,6 +12,7 @@ export interface WorkboardBoard {
 
 export interface WorkboardCard {
   id: string;
+  proposalId?: string;
   boardId: string;
   title: string;
   status: WorkboardStatus;

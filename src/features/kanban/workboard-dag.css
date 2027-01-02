@@ -8,24 +8,59 @@
     padding: calc(4 * var(--u)) calc(16 * var(--u)) calc(12 * var(--u));
     overflow: hidden;
   }
-  .board-scroll > .workboard-note {
+  .workboard-dag-bar {
+    display: flex;
     flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(4 * var(--u)) calc(12 * var(--u));
   }
+  .workboard-dag-bar .workboard-note {
+    flex: 1 1 22rem;
+  }
+  .workboard-dag-tools {
+    display: flex;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .workboard-dag-tools .tool[data-word] { min-width: 4rem; }
   .board-scroll > .workboard-dag {
     flex: 1 1 auto;
     min-height: 0;
     max-height: none;
   }
   .workboard-dag {
-    overflow: auto;
+    display: flex;
+    position: relative;
+    container: dag / inline-size;
+    overflow: hidden;
     max-height: min(70dvh, 40rem);
     border: 1px solid var(--color-border);
     border-radius: calc(8 * var(--u));
     background: var(--color-background);
   }
+  .workboard-dag-viewport {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    cursor: grab;
+    user-select: none;
+    outline-offset: -2px;
+  }
+  .workboard-dag-viewport:active { cursor: grabbing; }
+  .workboard-dag-stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    overflow: clip;
+  }
   .workboard-dag-canvas {
     position: relative;
-    margin-inline: auto;
+    transform-origin: top left;
   }
   .workboard-dag-edges {
     position: absolute;
@@ -89,9 +124,8 @@
     --dot: var(--color-muted-foreground);
     position: absolute;
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: calc(4 * var(--u));
+    align-items: center;
+    gap: calc(8 * var(--u));
     padding: calc(8 * var(--u)) calc(10 * var(--u));
     border: 1px solid var(--color-border);
     border-inline-start: calc(3 * var(--u)) solid var(--dot);
@@ -143,15 +177,23 @@
   .workboard-dag-node[data-status='done'] .workboard-dag-title {
     color: var(--color-muted-foreground);
   }
+  .workboard-dag-node > .agent-key { flex: none; }
+  .workboard-dag-body {
+    display: grid;
+    min-width: 0;
+    gap: calc(4 * var(--u));
+    overflow-wrap: anywhere;
+  }
   .workboard-dag-title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
     color: var(--color-heading);
-    line-height: 1.25;
+    line-height: 1.1;
   }
   .workboard-dag-meta {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: calc(5 * var(--u));
@@ -185,8 +227,34 @@
       animation: workboard-dag-flow 0.9s linear infinite;
     }
     .workboard-dag-node[data-status='running'] .workboard-dag-dot {
-      animation: workboard-dag-pulse 1.6s ease-in-out infinite;
+      animation: workboard-dag-pulse 1.6s ease-in-out infinite, workboard-dag-ping 1.6s ease-out infinite;
     }
+    /* Running cards breathe a soft glow and carry a slow light sweep. */
+    .workboard-dag-node[data-status='running']:not([data-dim]):not([aria-pressed='true']) {
+      overflow: hidden;
+      animation: workboard-dag-glow 2.4s ease-in-out infinite;
+    }
+    .workboard-dag-node[data-status='running']:not([data-dim])::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--color-info) 16%, transparent) 50%, transparent 70%);
+      background-size: 250% 100%;
+      animation: workboard-dag-sweep 2.8s linear infinite;
+    }
+  }
+  @keyframes workboard-dag-glow {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-info) 0%, transparent); border-color: var(--color-border); }
+    50% { box-shadow: 0 0 calc(14 * var(--u)) 0 color-mix(in srgb, var(--color-info) 35%, transparent); border-color: color-mix(in srgb, var(--color-info) 55%, var(--color-border)); }
+  }
+  @keyframes workboard-dag-sweep {
+    from { background-position: 150% 0; }
+    to { background-position: -100% 0; }
+  }
+  @keyframes workboard-dag-ping {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--dot) 70%, transparent); }
+    100% { box-shadow: 0 0 0 calc(5 * var(--u)) transparent; }
   }
   @keyframes workboard-dag-flow {
     to { stroke-dashoffset: -9; }
@@ -196,14 +264,42 @@
   }
 }
 
-.workboard-dag-edge[data-hint] {
-  stroke-dasharray: 5 4;
-  opacity: 0.7;
-
+@layer components {
+  .workboard-dag-edge[data-hint] {
+    stroke-dasharray: 5 4;
+    opacity: 0.7;
+  }
   .workboard-dag-panel {
-    position: absolute; z-index: 3; width: 260px; display: grid; gap: 8px; padding: 10px;
-    border: 1px solid var(--color-border); border-radius: 10px;
-    background: var(--color-popover, var(--color-background)); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+    position: absolute;
+    top: calc(8 * var(--u));
+    right: calc(8 * var(--u));
+    max-height: calc(100% - 16 * var(--u));
+    width: min(100%, 20rem);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(12 * var(--u));
+    padding: calc(12 * var(--u));
+    overflow: auto;
+    align-content: start;
+    border: 1px solid var(--color-border);
+    border-radius: var(--r-md);
+    background: var(--color-background);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  }
+  @container dag (min-width: 42rem) {
+    .workboard-dag[data-panel-left] .workboard-dag-panel {
+      left: calc(8 * var(--u));
+      right: auto;
+    }
+  }
+  @container dag (width < 42rem) {
+    .workboard-dag-panel {
+      inset: auto 0 0;
+      width: 100%;
+      max-height: 75%;
+      border-inline-start: none;
+      border-top: 1px solid var(--color-border);
+    }
   }
   .workboard-dag-panel-head { display: flex; gap: 6px; align-items: start; font-weight: 600; }
   .workboard-dag-panel-title { flex: 1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

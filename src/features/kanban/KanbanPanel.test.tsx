@@ -26,7 +26,7 @@ vi.mock('@/features/markdown/MarkdownRenderer', () => ({ MarkdownRenderer: ({ co
 import { KanbanPanel } from './KanbanPanel';
 
 const task = (id: string, change: Partial<KanbanTask> = {}) => makeTask({ id, creationId: `c-${id}`, title: `Task ${id}`, ...change });
-const inReview = (change: Partial<KanbanTask> = {}) => task('r', { status: 'review', assignee: 'agent:ada', description: 'Do it.', result: 'It is done.', resultAt: 5, run: { ...running, status: 'done' }, ...change });
+const inReview = (change: Partial<KanbanTask> = {}) => task('r', { status: 'review', assignee: 'agent:ada', description: 'Do it.', result: 'It is done.', resultAt: 5, run: { ...running, status: 'done' }, outcome: { kind: 'success', at: 5, reason: 'The signup checks passed.' }, ...change });
 
 let server: TestServer;
 
@@ -234,6 +234,17 @@ describe('the page of a task', () => {
     expect(screen.getByRole('button', { name: 'Task a' })).toHaveFocus();
   });
 
+  it('closes when a press lands on the board, staying put when the card of another task is pressed', async () => {
+    const { user } = await open([task('a'), task('b', { columnOrder: 1 })]);
+    await openTask(user, 'Task a');
+    // A card opens its own task: pressing one moves the page rather than putting it away
+    fireEvent.pointerDown(screen.getByRole('article', { name: 'Task b' }));
+    expect(page()).toBeInTheDocument();
+    // A press on the board itself, away from any card, puts the page away
+    fireEvent.pointerDown(lane('To do'));
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+  });
+
   it('shows each part only when it applies', async () => {
     const { user } = await open([task('a', { assignee: 'agent:ada' }), inReview()]);
     await openTask(user, 'Task a');
@@ -241,7 +252,7 @@ describe('the page of a task', () => {
     expect(parts()).toEqual(['Asked', 'Images', 'Waits for', 'Details']);
     expect(within(page()).getByText('Nobody is on it yet.')).toBeInTheDocument();
     await openTask(user, 'Task r');
-    await waitFor(() => expect(parts()).toEqual(['Asked', 'Images', 'Result', 'Your call', 'Details']));
+    await waitFor(() => expect(parts()).toEqual(['Asked', 'Images', 'Result', 'Outcome', 'Your call', 'Details']));
     expect(within(page()).getByText('Ada is waiting for your review.')).toBeInTheDocument();
   });
 
@@ -266,6 +277,29 @@ describe('the page of a task', () => {
     expect(screen.queryByRole('complementary')).toBeNull();
     await toast('Approved.');
     expect(cards('Done')).toEqual(['Task r', 'Task d']);
+  });
+
+  it('reassigns a task without taking it out of Review', async () => {
+    const { user } = await open([inReview()]);
+    await openTask(user, 'Task r');
+    await user.click(within(page()).getByRole('combobox', { name: 'Assigned to' }));
+    await user.click(await screen.findByRole('option', { name: 'Bo' }));
+    await waitFor(() => expect(server.tasks[0]).toMatchObject({ assignee: 'agent:bo', status: 'review', result: 'It is done.' }));
+    expect(within(page()).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+
+  it('submits approval with a follow-up in one versioned request', async () => {
+    const { user } = await open([inReview()]);
+    await openTask(user, 'Task r');
+    await user.click(within(page()).getByRole('button', { name: 'Add follow-up' }));
+    const approve = within(page()).getByRole('button', { name: 'Approve & add follow-up' });
+    expect(approve).toBeDisabled();
+    await user.type(within(page()).getByRole('textbox', { name: 'Follow-up title' }), 'Verify rollout');
+    await user.click(approve);
+    await toast('Approved and added a follow-up.');
+    expect(server.sent).toEqual(expect.arrayContaining([expect.objectContaining({
+      what: 'POST r/approve', body: { version: 1, followUp: { title: 'Verify rollout' } },
+    })]));
   });
 
   it('attaches a pasted review screenshot and sends the note with the new version', async () => {
@@ -593,7 +627,7 @@ describe('links', () => {
     const { user } = await open([task('ship'), task('check', { status: 'review' }), task('old', { status: 'done' })]);
     await user.click(screen.getByRole('button', { name: 'Show linked tasks as a graph' }));
     expect(screen.getByText(/2 cards, 0 linked, 1 done hidden/)).toHaveTextContent(/add a link/);
-    await user.click(screen.getByTitle('Task ship'));
+    await user.click(screen.getByTitle(/^Task ship/));
     const choices = screen.getByLabelText('Waits for');
     expect(within(choices).queryByText('Task old')).toBeNull();
     expect(within(choices).queryByText('Task ship')).toBeNull();

@@ -10,6 +10,7 @@ export interface KanbanProposal {
   type: 'create' | 'update';
   payload: Record<string, unknown>;
   sourceSessionKey?: string;
+  sourceTaskId?: string;
   proposedBy: string;
   proposedAt: number;
   status: 'pending' | 'approved' | 'rejected';
@@ -18,6 +19,7 @@ export interface KanbanProposal {
   resolvedBy?: string;
   reason?: string;
   resultTaskId?: string;
+  triage?: { kind: 'duplicate' | 'decision' | 'ready'; reason: string };
 }
 
 /** The server's reason a proposal answer failed, or null when it was already handled elsewhere (the phone, Attention). */

@@ -1,36 +1,40 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { WorkboardPriorityChip } from './ToneChip';
+import { dagTitle } from './lib/dagTitle';
+import { Fragment, useMemo, useState } from 'react';
+import { AgentKey, PersonKey } from '@/components/ui/AgentKey';
+import { DagViewport } from './DagViewport';
 import type { WorkboardCard } from './lib/workboard';
 import { cardLinks, dagSize, layoutDag, lineage, type DagEdge } from './lib/workboardDag';
-
 import { dagFilterActive, dagFilterChoices, filterDagCards, noDagFilter, UNASSIGNED, type DagFilter } from './lib/dagFilter';
 
 type Agents = readonly { id: string; name: string }[];
 
 const pad = 12;
+const noSuggestions: readonly DagEdge[] = [];
+
 /** The priority a Workboard card names. Normal adds nothing to the graph. */
 const PRIORITY_WORD: Partial<Record<WorkboardCard['priority'], string>> = { urgent: 'Urgent', high: 'High', low: 'Low' };
-
-
 
 /** What can be done to a card straight from the graph. Each returns once the change is saved. */
 export interface DagActions {
   comment?: (id: string, body: string) => Promise<void>;
-  waitFor?: (id: string, prerequisite: string) => Promise<void>;
   reassign?: (id: string, agentId: string | null) => Promise<void>;
+  waitFor?: (id: string, prerequisite: string) => Promise<void>;
 }
 
-/** Comment on the selected card or hand it to another agent, next to the card itself. */
-function DagPanel({ card, agents, actions, left, top, onOpen, onClose }: { card: WorkboardCard; agents: Agents; actions: DagActions; left: number; top: number; onOpen?: (id: string) => void; onClose: () => void }) {
+/** Keep the controls at reading size, independent of the canvas zoom. */
+function DagPanel({ card, agents, actions, choices, onOpen, onClose }: { card: WorkboardCard; agents: Agents; actions: DagActions; choices: WorkboardCard[]; onOpen?: (id: string) => void; onClose: () => void }) {
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
-  useEffect(() => { setBody(''); setSaid(''); }, [card.id]);
+  const [waitingFor, setWaitingFor] = useState('');
   const run = async (what: string, work: () => Promise<void>) => {
     setBusy(true); setSaid('');
     try { await work(); setSaid(what); } catch (error) { setSaid('Not saved. ' + (error instanceof Error ? error.message : String(error))); } finally { setBusy(false); }
   };
   const known = !card.agentId || agents.some((agent) => agent.id === card.agentId);
-  return <div className="workboard-dag-panel" role="dialog" aria-label={'Act on ' + card.title} style={{ left, top }} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+  const prerequisite = choices.find((choice) => choice.id === waitingFor);
+  return <div className="workboard-dag-panel" role="dialog" aria-label={'Act on ' + card.title}>
     <div className="workboard-dag-panel-head type-small"><span className="workboard-dag-panel-title">{card.title}</span><button type="button" className="workboard-dag-panel-x" aria-label="Close" onClick={onClose}>×</button></div>
     {actions.reassign && <label className="workboard-dag-panel-row type-small">Agent
       <select disabled={busy} value={card.agentId ?? ''} onChange={(event) => { const next = event.target.value || null; void run(next ? 'Assigned to ' + (agents.find((a) => a.id === next)?.name ?? next) : 'Unassigned', () => actions.reassign!(card.id, next)); }}>
@@ -39,6 +43,21 @@ function DagPanel({ card, agents, actions, left, top, onOpen, onClose }: { card:
         {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
       </select>
     </label>}
+    {choices.length > 0 && <form className="workboard-dag-panel-form" onSubmit={(event) => {
+      event.preventDefault();
+      if (prerequisite) void run(`Waits for ${prerequisite.title}`, async () => {
+        await actions.waitFor!(card.id, prerequisite.id);
+        setWaitingFor('');
+      });
+    }}>
+      <label className="workboard-dag-panel-row type-small">Waits for
+        <select disabled={busy} value={prerequisite?.id ?? ''} onChange={(event) => setWaitingFor(event.target.value)}>
+          <option value="">Choose a task</option>
+          {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.title}</option>)}
+        </select>
+      </label>
+      <button type="submit" className="workboard-dag-panel-send type-small" disabled={!prerequisite || busy}>Add link</button>
+    </form>}
     {actions.comment && <form className="workboard-dag-panel-form" onSubmit={(event) => { event.preventDefault(); const text = body.trim(); if (text) void run('Comment added', async () => { await actions.comment!(card.id, text); setBody(''); }); }}>
       <textarea className="type-small" rows={3} placeholder="Comment" aria-label="Comment" value={body} disabled={busy} onChange={(event) => setBody(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit(); }} />
       <div className="workboard-dag-panel-row">
@@ -123,24 +142,38 @@ export function WorkboardDag(props: { actions?: DagActions; cards: readonly Work
   return <>{props.cards.length > 0 && bar}<WorkboardDagGraph key={JSON.stringify(filter)} {...props} cards={shown.cards} /></>;
 }
 
-function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, loose = false, actions }: { actions?: DagActions; cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
+function WorkboardDagGraph({ cards, boardName, agents, suggested = noSuggestions, onOpen, loose = false, actions }: { actions?: DagActions; cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
   const layout = useMemo(() => layoutDag(cards, dagSize, suggested, { loose }), [cards, suggested, loose]);
   const [focus, setFocus] = useState<string>();
+  const [panelLeft, setPanelLeft] = useState(false);
   /** The card whose hover "+" was pressed: the next card clicked will wait for it. */
   const [linkFrom, setLinkFrom] = useState<string>();
   const [linkSaid, setLinkSaid] = useState<string>();
-  const edges: (DagEdge & { hint?: boolean })[] = [...layout.edges, ...layout.suggested.map(edge => ({ ...edge, hint: true }))];
-  const lit = useMemo(() => (focus ? lineage(focus, [...layout.edges, ...layout.suggested]) : undefined), [focus, layout.edges, layout.suggested]);
   const relations = useMemo(() => new Map(layout.nodes.map(({ card }) => [card.id, cardLinks(card)])), [layout.nodes]);
   const [hovered, setHovered] = useState<string>();
   const at = useMemo(() => new Map(layout.nodes.map((node) => [node.card.id, node])), [layout.nodes]);
-  const owner = (id: string | null | undefined) => (id ? agents.find((agent) => agent.id === id)?.name ?? id : 'Unassigned');
+  const selected = focus ? at.get(focus)?.card : undefined;
+  const edges: (DagEdge & { hint?: boolean })[] = useMemo(() => [...layout.edges, ...layout.suggested.map((edge) => ({ ...edge, hint: true }))], [layout]);
+  const linked = useMemo(() => new Set(edges.flatMap((edge) => [edge.from, edge.to])), [edges]);
+  const lit = useMemo(() => selected && linked.has(selected.id) ? lineage(selected.id, edges) : undefined, [selected, linked, edges]);
+  const names = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
 
   if (!layout.nodes.length) {
     return <p className="workboard-note type-small text-muted-foreground">{loose ? `No open tasks on ${boardName}.` : `No linked cards on ${boardName}. Parent, child and blocking links show up here.`}</p>;
   }
   const width = layout.width + pad * 2;
   const height = layout.height + pad * 2;
+  const choices = actions?.waitFor && selected && (selected.status === 'todo' || selected.status === 'backlog') && (selected.parents?.length ?? 0) < 50
+    ? cards.filter((other) => !other.proposalId && other.status !== 'done' && other.id !== selected.id && !lit?.has(other.id))
+    : [];
+  const caption = <>
+    {layout.nodes.length} {layout.nodes.length === 1 ? 'card' : 'cards'}{loose && `, ${linked.size} linked`}
+    {layout.unlinked.length > 0 && `, ${layout.unlinked.length} ${loose ? 'done' : 'without links'} hidden`}.
+    {layout.suggested.length > 0 && ` ${layout.suggested.length} inferred ${layout.suggested.length === 1 ? 'link' : 'links'} dashed.`}
+    {layout.dropped.length > 0 && ` ${layout.dropped.length} circular links left out.`}
+    {linkFrom ? ` Pick the card that should wait for ${at.get(linkFrom)?.card.title ?? 'it'}. Esc cancels.` : linked.size ? ' Select a card to trace its chain.' : actions?.waitFor && ' Select a To do or Backlog card to add a link.'}
+    {linkSaid && <span role="status"> {linkSaid}</span>}
+  </>;
   const canWait = (card: WorkboardCard) => (card.status === 'todo' || card.status === 'backlog') && (card.parents?.length ?? 0) < 50;
   const linkTo = (dependent: WorkboardCard) => {
     const prerequisite = linkFrom ? at.get(linkFrom)?.card : undefined;
@@ -153,20 +186,15 @@ function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, l
       (error) => setLinkSaid('Not saved. ' + (error instanceof Error ? error.message : String(error))),
     );
   };
-  return <>
-    <p className="workboard-note type-small text-muted-foreground">
-      {loose ? `${layout.nodes.length} cards, ${new Set([...layout.edges, ...layout.suggested].flatMap((e) => [e.from, e.to])).size} linked` : `${layout.nodes.length} linked cards`}{layout.unlinked.length ? `, ${layout.unlinked.length} ${loose ? 'done' : 'without links'} not shown` : ''}{layout.suggested.length ? `, ${layout.suggested.length} inferred links dashed` : ''}{layout.dropped.length ? `, ${layout.dropped.length} circular links left out` : ''}. {linkFrom ? 'Pick the card that should wait. Esc cancels.' : 'Select a card to trace its chain.'}
-    {linkSaid && <span role="status"> {linkSaid}</span>}
-    </p>
-    <div className="workboard-dag" role="group" aria-label={'Card graph for ' + boardName} onKeyDown={(event) => { if (event.key === 'Escape') { if (linkFrom) setLinkFrom(undefined); else setFocus(undefined); } }}>
-      <div className="workboard-dag-canvas" style={{ width, height }}>
+  return <DagViewport name={boardName} width={width} height={height} caption={caption} panelLeft={panelLeft} onEscape={() => { if (linkFrom) setLinkFrom(undefined); else setFocus(undefined); }}
+    panel={actions && selected && <DagPanel key={selected.id} card={selected} agents={agents} actions={selected.proposalId ? {} : actions} choices={selected.proposalId ? [] : choices} onOpen={onOpen} onClose={() => setFocus(undefined)} />}>
         <svg className="workboard-dag-edges" width={width} height={height} aria-hidden="true">
           <defs>
             <marker id="workboard-dag-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M 0 0 L 8 4 L 0 8 z" fill="context-stroke" />
             </marker>
           </defs>
-          {[...layout.edges, ...layout.suggested.map((edge) => ({ ...edge, hint: true }))].map((edge: DagEdge & { hint?: boolean }) => {
+          {edges.map((edge: DagEdge & { hint?: boolean }) => {
             const from = at.get(edge.from)!;
             const to = at.get(edge.to)!;
             const on = lit ? lit.has(edge.from) && lit.has(edge.to) : undefined;
@@ -202,22 +230,40 @@ function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, l
             {edgeLabel(a.card.title, b.card.title, edgeRelation(edge, relations), edge.hint)}
           </span>;
         })()}
-        {layout.nodes.map((node) => <Fragment key={node.card.id}><button
-          data-link-source={linkFrom === node.card.id ? '' : undefined}
+        {layout.nodes.map((node) => {
+          const { agentId, status, priority, labels } = node.card;
+          const owner = agentId ? names.get(agentId) ?? agentId : 'Unassigned';
+          const state = status === 'running' ? 'live' : status === 'blocked' || status === 'review' ? 'operator' : 'off';
+          const urgency = PRIORITY_WORD[priority] ?? null;
+          const tip = [node.card.title, `${statusWord(status)} · ${urgency ? urgency + ' priority · ' : ''}${owner}`, labels?.length ? labels.join(', ') : ''].filter(Boolean).join('\n');
+          return <Fragment key={node.card.id}><button
           type="button"
           className="workboard-dag-node"
           data-status={node.card.status}
           data-dim={lit && !lit.has(node.card.id) ? '' : undefined}
           aria-pressed={focus === node.card.id}
-          title={node.card.title}
+          data-link-source={linkFrom === node.card.id ? '' : undefined}
+          title={tip}
           style={{ left: pad + node.x, top: pad + node.y, width: dagSize.nodeWidth, height: dagSize.nodeHeight }}
-          onClick={() => linkFrom ? linkTo(node.card) : setFocus((current) => (current === node.card.id ? undefined : node.card.id))}
+          onClick={(event) => {
+            if (linkFrom) { if (!node.card.proposalId) linkTo(node.card); return; }
+            // Opening the panel must not move the double-click target.
+            const bounds = event.currentTarget.closest('.workboard-dag')!.getBoundingClientRect();
+            const rect = event.currentTarget.getBoundingClientRect();
+            setPanelLeft(rect.left + rect.width / 2 > bounds.left + bounds.width / 2);
+            setFocus((current) => (current === node.card.id ? undefined : node.card.id));
+          }}
           onDoubleClick={onOpen && (() => onOpen(node.card.id))}
         >
-          <span className="workboard-dag-title type-small">{node.card.title}</span>
-          <span className="workboard-dag-meta type-small"><span className="workboard-dag-dot" aria-hidden="true" />{statusWord(node.card.status)} · {owner(node.card.agentId)}{PRIORITY_WORD[node.card.priority] && <> · <span className="workboard-dag-priority" data-priority={node.card.priority}>{PRIORITY_WORD[node.card.priority]}</span></>}</span>
+          {agentId
+            ? <AgentKey decorative size={22} agentId={agentId} name={owner} state={state} />
+            : <PersonKey decorative who="nobody" size={22} />}
+          <span className="workboard-dag-body">
+            <span className="workboard-dag-title type-title">{dagTitle(node.card.title, node.card.notes)}</span>
+            <span className="workboard-dag-meta type-small"><span className="workboard-dag-dot" aria-hidden="true" />{node.card.proposalId ? 'Pending proposal' : statusWord(status) + ' · ' + owner}{urgency && <> · <span className="workboard-dag-priority" data-priority={node.card.priority}><WorkboardPriorityChip priority={node.card.priority} /></span></>}</span>
+          </span>
         </button>
-        {actions?.waitFor && node.card.status !== 'done' && !linkFrom && <button
+        {actions?.waitFor && !node.card.proposalId && node.card.status !== 'done' && !linkFrom && <button
           type="button"
           className="workboard-dag-add type-small"
           aria-label={`Add dependent to ${node.card.title}`}
@@ -230,14 +276,7 @@ function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, l
             setLinkFrom(node.card.id);
           }}
         >+</button>}
-        </Fragment>)}
-        {actions && focus && at.get(focus) && (() => {
-          const node = at.get(focus)!;
-          const panelWidth = 260;
-          const left = Math.max(0, Math.min(pad + node.x, width - panelWidth));
-          return <DagPanel card={node.card} agents={agents} actions={actions} onOpen={onOpen} onClose={() => setFocus(undefined)} left={left} top={pad + node.y + dagSize.nodeHeight + 6} />;
-        })()}
-      </div>
-    </div>
-  </>;
+        </Fragment>;
+        })}
+  </DagViewport>;
 }
