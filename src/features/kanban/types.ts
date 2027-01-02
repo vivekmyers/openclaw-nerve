@@ -26,6 +26,8 @@ export const COLUMN_LABELS: Record<string, string> = {
 };
 export type TaskActor = 'operator' | `agent:${string}`;
 
+export interface TaskFollowUp { title: string; description?: string }
+
 export interface TaskFeedback {
   at: number;
   by: TaskActor;
@@ -52,6 +54,7 @@ export interface TaskRunLink {
   startedAt: number;
   endedAt?: number;
   status: 'running' | 'done' | 'error' | 'aborted';
+  phase?: 'queued' | 'executing';
   error?: string;
 }
 
@@ -74,6 +77,9 @@ export interface KanbanTask {
   labels: string[];
   prerequisiteIds?: string[];
   unresolvedPrerequisiteCount?: number;
+  approvalBlock?: string;
+  approvalNeedsEvidence?: true;
+  delivery?: { verifiedAt: number; method: 'operator' | 'automatic'; withoutCorrection: boolean };
   columnOrder: number;
   run?: TaskRunLink;
   result?: string;
@@ -89,4 +95,28 @@ export interface KanbanTask {
   actualMin?: number;
   attachments?: TaskAttachment[];
   feedback: TaskFeedback[];
+  /** Classification of the latest completed run. */
+  outcome?: TaskOutcome;
+  outcomeHistory?: OutcomeRecord[];
+}
+
+export type TaskOutcomeKind = 'success' | 'partial' | 'failure' | 'refusal' | 'no-result';
+
+export interface TaskOutcome {
+  kind: TaskOutcomeKind;
+  reason: string;
+  at: number;
+  action?: 'reassigned' | 'nudged';
+  attempt?: number;
+  toAssignee?: string;
+  toModel?: string;
+  setBy?: 'operator';
+  correctedFrom?: TaskOutcomeKind;
+}
+
+export interface OutcomeRecord {
+  at: number;
+  kind: TaskOutcomeKind;
+  assignee?: string;
+  model?: string;
 }

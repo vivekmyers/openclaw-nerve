@@ -1,3 +1,4 @@
+import type { TaskFollowUp } from '../types';
 /**
  * What a move does. Into In progress starts the card's agent, and out of it stops the agent. This
  * module holds the table of moves: which requests each one is made of and in which order, with
@@ -9,7 +10,7 @@
 import type { KanbanTask, TaskStatus } from '../types';
 import { assigneeAgentId } from '../tone';
 import { TaskRequestError, type Anchor, type TaskRequests } from './taskRequests';
-import { workedBefore, type ShownTask } from './taskState';
+import { approvalReason, workedBefore, type ShownTask } from './taskState';
 import type { FetchTasksOutcome } from '../hooks/useBoardPoll';
 
 export const WORK_LANE: TaskStatus = 'in-progress';
@@ -30,7 +31,7 @@ export interface Place {
  * starts no agents, so only the card moves. unread: the last run ended and its answer is still to
  * be read, and the server starts no other one before that.
  */
-export type MoveEffect = 'starts' | 'stops' | 'cannot-start' | 'unread';
+export type MoveEffect = 'starts' | 'stops' | 'cannot-start' | 'unread' | 'blocked';
 
 export function effectOf(task: ShownTask, status: TaskStatus, canStart = true): MoveEffect | null {
   if (task.status === status) return null;
@@ -38,6 +39,7 @@ export function effectOf(task: ShownTask, status: TaskStatus, canStart = true): 
   // Your own card, or nobody's, only moves: a start would send it to the gateway's default agent
   if (status !== WORK_LANE || !assigneeAgentId(task.assignee)) return null;
   if (task.run?.resultUnavailable) return 'unread';
+  if ((task.unresolvedPrerequisiteCount ?? 0) > 0) return 'blocked';
   return canStart ? 'starts' : 'cannot-start';
 }
 
@@ -48,6 +50,7 @@ export function dropWords(effect: MoveEffect | null, name: string, again = false
     case 'stops': return `Dropping here stops ${name}`;
     case 'cannot-start': return 'This gateway cannot start agents from here';
     case 'unread': return 'Read its last result first';
+    case 'blocked': return 'Finish the prerequisites first';
     default: return null;
   }
 }
@@ -148,6 +151,17 @@ function reorder({ requests, task }: MoveContext, version: number, to: Place): P
   });
 }
 
+function startWords(task: KanbanTask, confirmed: string): string {
+  if (task.run?.status === 'done') return 'The run finished.';
+  if (task.run?.status === 'aborted') return 'The run was stopped.';
+  if (task.run?.status === 'error') return task.run.error || 'The run failed.';
+  if (task.run?.status === 'running') {
+    if (task.run.phase === 'executing') return confirmed;
+    if (task.run.phase === 'queued') return 'Queued. Waiting for the gateway to confirm execution.';
+  }
+  return 'The gateway has not confirmed execution.';
+}
+
 /** What a start would clear, read before it does. Only tasks that have a result need the request. */
 async function keepResult({ requests, task }: MoveContext): Promise<Undo['result']> {
   if (!task.resultAt) return undefined;
@@ -162,6 +176,7 @@ async function keepResult({ requests, task }: MoveContext): Promise<Undo['result
  */
 export async function startTask(context: MoveContext, to: Place | null): Promise<Moved> {
   const { requests, task, version, from, name } = context;
+  if ((task.unresolvedPrerequisiteCount ?? 0) > 0) throw new MoveRefused('Finish the prerequisites first.');
   const refused = `${name} could not start.`;
   const again = workedBefore(task) ? ' again' : '';
   const result = await keepResult(context);
@@ -202,7 +217,7 @@ export async function startTask(context: MoveContext, to: Place | null): Promise
       last = now ?? started;
     }
   }
-  return { task: last, said: `${name} started${again}.`, undo: { id: task.id, to: from, stops: name, result } };
+  return { task: last, said: startWords(last, `${name} started${again}.`), undo: { id: task.id, to: from, stops: name, result } };
 }
 
 /** Any move of a card to a place in a lane. */
@@ -212,7 +227,7 @@ export async function moveTask(context: MoveContext, to: Place): Promise<Moved> 
   if (effect === 'unread') {
     throw new MoveRefused(`${name} cannot start before its last result was read. Press Read it again on the card.`);
   }
-  if (effect === 'starts') return startTask(context, to);
+  if (effect === 'blocked' || effect === 'starts') return startTask(context, to);
   const moved = await reorder(context, version, to).catch((err: unknown) => { throw refusalOf(err, 'The task was not moved.'); });
   if (task.status === to.status) return { task: moved, said: '' };
   const said = `Moved to ${laneTitle(to.status)}.`;
@@ -222,12 +237,14 @@ export async function moveTask(context: MoveContext, to: Place): Promise<Moved> 
 }
 
 /** The operator's OK. The card goes on top of Done. */
-export async function approveTask(context: MoveContext): Promise<Moved> {
+export async function approveTask(context: MoveContext, followUp?: TaskFollowUp): Promise<Moved> {
   const { requests, task, version, from } = context;
-  const approved = await requests.approve(task.id, { version }).catch((err: unknown) => { throw refusalOf(err, 'The task was not approved.'); });
+  const reason = approvalReason(task);
+  if (reason) throw new MoveRefused(reason);
+  const approved = await requests.approve(task.id, { version, ...(followUp && { followUp }) }).catch((err: unknown) => { throw refusalOf(err, 'The task was not approved.'); });
   // It is approved whatever happens now; only its place in Done could be another one
   const last = await reorder(context, approved.version, { status: 'done', index: 0 }).catch(() => approved);
-  return { task: last, said: 'Approved.', undo: { id: task.id, to: from } };
+  return followUp ? { task: last, said: 'Approved and added a follow-up.' } : { task: last, said: 'Approved.', undo: { id: task.id, to: from } };
 }
 
 /** Back to the agent with a note. The server starts the agent in the same request, so nothing can come between the two. */
@@ -237,7 +254,7 @@ export async function sendBack(context: MoveContext, note: string, starts: boole
     .catch((err: unknown) => { throw refusalOf(err, 'The task was not sent back.'); });
   if (!starts) return { task: returned, said: 'Sent back.' };
   if (!canStart) return { task: returned, said: 'Sent back. This gateway cannot start agents from here.' };
-  if (!startError) return { task: returned, said: `Sent back. ${name} is on it again.` };
+  if (!startError) return { task: returned, said: `Sent back. ${startWords(returned, `${name} is on it again.`)}` };
   // The note is saved with the task, so nothing that was written is lost
   return {
     task: returned,

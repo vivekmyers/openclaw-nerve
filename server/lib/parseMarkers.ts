@@ -23,6 +23,7 @@ export interface ParsedMarker {
 const MAX_MARKERS = 5;
 const MAX_PAYLOAD_BYTES = 2048;
 
+const UNCLOSED_RE = /\[kanban:(?:create|update)\][\s\S]*$/;
 const MARKER_RE = /\[kanban:(create|update)\]([\s\S]*?)\[\/kanban:\1\]/g;
 
 /**
@@ -89,5 +90,10 @@ export function parseKanbanMarkers(text: string): ParsedMarker[] {
 export function stripKanbanMarkers(text: string): string {
   if (!text) return text;
   MARKER_RE.lastIndex = 0;
-  return text.replace(MARKER_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  return text
+    .replace(MARKER_RE, '')
+    // An opening tag with no closing tag runs to the end of the message: still metadata.
+    .replace(UNCLOSED_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }

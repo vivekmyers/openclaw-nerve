@@ -13,9 +13,11 @@ import { useTaskQuestions, useWaitsForOk } from './hooks/useTaskQuestions';
 import type { TaskMoves } from './hooks/useTaskMoves';
 import type { TaskPerson } from './lib/people';
 import {
-  doneWhen, dueWords, firstSentence, lightOf, plainWords, reasonOf, taskAgentId, taskState, waitsNote, type ShownTask, type TaskState,
+  approvalReason, doneWhen, dueWords, firstSentence, lightOf, plainWords, reasonOf, taskAgentId, taskState, waitsNote, type ShownTask, type TaskState,
 } from './lib/taskState';
 import { getTaskPriority, priorityWord } from './tone';
+import { outcomeBadge, outcomeDetail } from './lib/outcomeWords';
+import { ToneChip, outcomeLook, priorityLook } from './ToneChip';
 import './board.css';
 
 /** What makes a card one that can be picked up. From useDraggable, by way of DraggableCard. */
@@ -84,31 +86,40 @@ interface Asked {
 }
 
 /** The button that fits the state. At most one stands on a card. */
-function CardAction({ state, question, task, moves, onOpen }: Pick<FaceProps, 'question' | 'task' | 'moves' | 'onOpen'> & { state: TaskState }) {
+function CardAction({ state, question, task, moves, onOpen, blocked }: Pick<FaceProps, 'question' | 'task' | 'moves' | 'onOpen'> & { state: TaskState; blocked: boolean }) {
   const changes = useChanges();
   if (state === 'asks') return <Button size="row" onClick={(event) => onOpen(task, event)}>{question?.command ? 'Open' : 'Answer'}</Button>;
   if (!moves || task.pending) return null;
+  if (state === 'missing' || (state === 'review' && task.run?.resultUnavailable)) return <Button {...changes} size="row" onClick={() => void moves.readAgain(task)}>Read it again</Button>;
+  if (blocked) return null;
   if (state === 'review') return <Button {...changes} size="row" onClick={() => moves.approve(task)}>Approve</Button>;
+  if (!moves.canStart) return null;
   if (state === 'failed') return <Button {...changes} size="row" onClick={() => moves.start(task)}>Try again</Button>;
-  if (state === 'missing') return <Button {...changes} size="row" onClick={() => void moves.readAgain(task)}>Read it again</Button>;
-  if (state === 'waiting' && task.status === 'todo' && moves.canStart && taskAgentId(task)) return <Button {...changes} size="row" onClick={() => moves.start(task)}>Start</Button>;
+  if (state === 'waiting' && task.status === 'todo' && taskAgentId(task)) return <Button {...changes} size="row" onClick={() => moves.start(task)}>Start</Button>;
   return null;
 }
 
 function Priority({ task, face }: { task: ShownTask; face: 'type-mono' | 'type-small' }) {
   const word = priorityWord(task.priority);
   if (!word) return null;
-  const low = getTaskPriority(task.priority) === 'low';
-  return <span className={cn(face, 'shrink-0', !low && face === 'type-mono' && 'text-heading')}>{word}</span>;
+  const known = getTaskPriority(task.priority);
+  const look = priorityLook(known);
+  if (!look) return <span className={cn(face, 'shrink-0')}>{word}</span>;
+  return <ToneChip {...look} className={face} data={{ 'data-priority': known }}>{word}</ToneChip>;
 }
 
 function CardFace({ task, person, form = 'tall', onOpen, moves, waitsFor, picked, grip, hand, question, className }: FaceProps) {
   const now = useMinute();
   const state = taskState(task, question !== undefined);
+  const outcome = task.outcome && (task.status === 'review' || task.status === 'done') ? task.outcome : undefined;
   const effect = hand?.effect ?? null;
   const light = effect === 'starts' ? 'live' : effect === 'stops' ? 'off' : lightOf(state);
   const rests = state === 'done';
   const reason = reasonOf(task) ?? (state === 'failed' ? 'The run failed and gave no reason.' : null);
+  const dependency = !rests && waitsFor !== undefined ? `Waits for ${waitsFor}` : waitsNote(task);
+  const reviewBlock = state === 'review' && !dependency ? approvalReason(task) : undefined;
+  const action = <CardAction state={state} question={question} task={task} moves={moves} onOpen={onOpen} blocked={Boolean(dependency || reviewBlock)} />;
+  const phase = state === 'queued' ? 'Queued' : state === 'unconfirmed' ? 'Awaiting confirmation' : state === 'working' ? 'Executing' : null;
   const running = task.run?.status === 'running' && !task.pending ? task.run : null;
   const clock = running && state === 'working' && (
     <span className={cn('type-mono shrink-0', effect !== 'stops' && 'text-live-text')}><RowClock since={running.startedAt} /></span>
@@ -147,7 +158,7 @@ function CardFace({ task, person, form = 'tall', onOpen, moves, waitsFor, picked
   );
 
   if (form === 'low') {
-    const line = lowLine({ state, reason, question: question?.words, waitsFor });
+    const line = lowLine({ state, reason, question: question?.words, note: dependency || reviewBlock });
     return (
       <article ref={grip?.holdCard} className={cn('task-card surface-plate', className)} {...frame} {...grip?.listeners}>
         <div className="card-row">
@@ -161,7 +172,8 @@ function CardFace({ task, person, form = 'tall', onOpen, moves, waitsFor, picked
           {!rests && (state === 'waiting' || state === 'stopped' || getTaskPriority(task.priority) === 'low') && <Priority task={task} face="type-small" />}
           {rests && task.completedAt && <span className="type-small shrink-0">{doneWhen(task, now, true)}</span>}
           {clock}
-          <CardAction state={state} question={question} task={task} moves={moves} onOpen={onOpen} />
+          {phase && <span className="type-small" title={phase}>{phase}</span>}
+          {action}
           {grip && <Grip title={task.title} hold={grip.holdGrip} helpId={grip.helpId} />}
         </div>
         {label}
@@ -172,11 +184,16 @@ function CardFace({ task, person, form = 'tall', onOpen, moves, waitsFor, picked
   const words = reason ?? question?.words ?? plainWords(task.descriptionPreview ?? task.description);
   const labels = task.labels.join(', ');
   const due = rests ? null : dueWords(task, now);
-  const note = rests ? doneWhen(task, now) : state === 'stopped' ? 'Stopped' : waitsNote(task);
+  const note = rests ? doneWhen(task, now) : phase ?? (dependency || (state === 'stopped' ? 'Stopped' : ''));
   return (
     <article ref={grip?.holdCard} className={cn('task-card surface-plate', className)} {...frame} {...grip?.listeners}>
       <div className="card-top">
         <div className="card-meta">
+          {outcome && (
+            <ToneChip {...outcomeLook(outcome.kind)} className="type-mono" title={outcomeDetail(outcome)} data={{ 'data-outcome': outcome.kind }}>
+              {outcomeBadge(outcome)}
+            </ToneChip>
+          )}
           {labels && <span className="type-mono min-w-0 flex-1 truncate" title={task.labels.length > 1 ? labels : undefined}>{labels}</span>}
           {!rests && <Priority task={task} face="type-mono" />}
         </div>
@@ -184,6 +201,7 @@ function CardFace({ task, person, form = 'tall', onOpen, moves, waitsFor, picked
         <h3>{title}</h3>
       </div>
       {!reason && state === 'review' ? <ResultWords task={task} form="tall" /> : !rests && words && <p className={cn('card-about type-small', reason && 'text-red-text')} title={reason ?? undefined}>{words}</p>}
+      {reviewBlock && !reason && <p className="type-small text-operator-text">{reviewBlock}</p>}
       {steps}
       <div className="card-foot">
         {person.kind === 'agent' && <TaskKey person={person} state={light} size={22} />}
@@ -196,9 +214,9 @@ function CardFace({ task, person, form = 'tall', onOpen, moves, waitsFor, picked
             </time>
           )}
         </span>
-        {note && <span className="type-small shrink-0">{note}</span>}
+        {note && <span className="type-small truncate" title={note}>{note}</span>}
         {clock}
-        <CardAction state={state} question={question} task={task} moves={moves} onOpen={onOpen} />
+        {action}
       </div>
       {label}
     </article>
@@ -219,13 +237,13 @@ function ResultWords({ task, form }: { task: ShownTask; form: 'tall' | 'low' }) 
 }
 
 /** The line under a low card's title. */
-function lowLine({ state, reason, question, waitsFor }: {
-  state: TaskState; reason: string | null; question?: string; waitsFor?: string;
+function lowLine({ state, reason, question, note }: {
+  state: TaskState; reason: string | null; question?: string; note?: string;
 }): { text: string; failed?: boolean } | null {
-  if (reason) return { text: reason, failed: true };
+  if (reason) return { text: note ? `${note} · ${reason}` : reason, failed: true };
   if (question) return { text: question };
+  if (note) return { text: note };
   if (state === 'stopped') return { text: 'Stopped' };
-  if (state === 'waiting' && waitsFor) return { text: `Waits for ${waitsFor}` };
   return null;
 }
 

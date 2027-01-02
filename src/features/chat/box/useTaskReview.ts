@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { leadSentence } from '@/features/attention/itemPresentation';
 import { useTaskBoard } from '@/features/kanban/hooks/useTaskBoard';
 import { useTaskDetails } from '@/features/kanban/hooks/useTaskDetails';
+import { approvalReason } from '@/features/kanban/lib/taskState';
 import type { KanbanTask } from '@/features/kanban/types';
 import { getSessionType } from '@/features/sessions/sessionKeys';
 import type { ToastMessage } from '@/hooks/useToast';
@@ -18,13 +19,19 @@ export function useTaskReview(sessionKey: string, active: boolean, tell: (messag
   const possible = active && getSessionType(sessionKey) === 'subagent';
   const { rows, moves } = useTaskBoard({ active: possible, tell });
   const row = possible ? rows.find((task) => task.status === 'review' && isOf(task, sessionKey)) : undefined;
-  const { task: full } = useTaskDetails(row?.id ?? null, row);
-  const result = full?.id === row?.id ? full?.result : undefined;
+  const { task: full, error } = useTaskDetails(row?.id ?? null, row);
   const { approve, sendBack } = moves;
-  return useMemo(() => (row ? {
-    id: row.id,
-    words: result?.trim() ? leadSentence(result) : undefined,
-    approve: () => approve(row),
-    sendBack: (note: string) => sendBack(row, note),
-  } : null), [row, result, approve, sendBack]);
+  return useMemo(() => {
+    if (!row) return null;
+    const current = full?.id === row.id && full.creationId === row.creationId && full.version === row.version;
+    const task = row.summary ? (current ? full : null) : row;
+    const reason = task ? approvalReason(task) : error ?? 'Reading the task result…';
+    return {
+      id: row.id,
+      words: task?.result?.trim() ? leadSentence(task.result) : undefined,
+      approvalReason: reason,
+      approve: task && !reason ? () => approve(task) : undefined,
+      sendBack: (note: string) => sendBack(row, note),
+    };
+  }, [row, full, error, approve, sendBack]);
 }

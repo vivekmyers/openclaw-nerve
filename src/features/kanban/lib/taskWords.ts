@@ -17,6 +17,8 @@ export interface Standing {
 export function standingOf(task: KanbanTask, state: TaskState, person: TaskPerson, now: number, forCommand = false): Standing {
   const agent = person.kind === 'agent' ? person.name : null;
   switch (state) {
+    case 'queued': return { text: 'Queued. Waiting for the gateway to confirm execution.' };
+    case 'unconfirmed': return { text: 'The gateway has not confirmed execution.' };
     case 'working': return { text: `${agent ?? 'An agent'} is working on it.`, tone: 'live' };
     case 'asks': return forCommand ? { text: `${agent ?? 'The agent'} needs your OK for a command.`, tone: 'operator' } : { text: `${agent ?? 'The agent'} asks you something.`, tone: 'operator' };
     case 'review': return { text: agent ? `${agent} is waiting for your review.` : 'It waits for your review.', tone: 'operator' };

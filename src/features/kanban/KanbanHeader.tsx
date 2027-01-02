@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, ListFilter, Network, Plus, Search, X } from 'lucide-react';
+import { Link, ListFilter, Network, Plus, Search, Settings2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuLabel, MenuRule, MenuTrigger } from '@/components/ui/Menu';
@@ -10,6 +10,7 @@ import { NO_FILTERS, type KanbanFilters } from './hooks/useKanban';
 import { Proposals } from './Proposals';
 import type { KanbanProposal } from './hooks/useProposals';
 import { getTaskPriorityLabel } from './tone';
+import { OutcomeRules } from './OutcomeRules';
 
 const PRIORITIES: readonly TaskPriority[] = ['critical', 'high', 'normal', 'low'];
 
@@ -50,6 +51,7 @@ export const KanbanHeader = memo(function KanbanHeader({
   taskTitles, highlightProposalId, graph, onGraphChange, autoLink, onAutoLinkChange,
 }: KanbanHeaderProps) {
   const [searchValue, setSearchValue] = useState(filters.q);
+  const [outcomeRulesOpen, setOutcomeRulesOpen] = useState(false);
   // Clear filters on the board empties filters.q from outside, and the field follows it
   const [shownQ, setShownQ] = useState(filters.q);
   if (filters.q !== shownQ) {
@@ -125,6 +127,7 @@ export const KanbanHeader = memo(function KanbanHeader({
         </Menu>
         {onGraphChange && <ToolButton icon={Network} pressed={Boolean(graph)} label="Show linked tasks as a graph" word="Graph" title="Show linked tasks as a graph (V)" aria-keyshortcuts="V" onClick={() => onGraphChange(!graph)} />}
         {onAutoLinkChange && <ToolButton icon={Link} pressed={Boolean(autoLink)} label="Save inferred links for Backlog and To do tasks" word="Auto-link" title="Save links for Backlog and To do tasks. Use “depends on #task-id”, “blocks” followed by a task title, or numbered steps in one series." onClick={() => onAutoLinkChange(!autoLink)} />}
+        <ToolButton icon={Settings2} label="Task outcome rules" word="Outcomes" title="View verified delivery and set rules for low-risk read-only reassignment and missing results" onClick={() => setOutcomeRulesOpen(true)} />
         <Proposals
           proposals={proposals}
           loading={proposalsLoading}
@@ -138,6 +141,7 @@ export const KanbanHeader = memo(function KanbanHeader({
         {/* One blue button at a time: the page of a task and the card of a new one have their own */}
         <Button variant={covered || creating ? 'outline' : 'main'} title="New task (C or ⇧⌘K)" aria-keyshortcuts="C Shift+Meta+K" onClick={onCreateTask}><Plus aria-hidden="true" />New task</Button>
       </div>
+      <OutcomeRules open={outcomeRulesOpen} onClose={() => setOutcomeRulesOpen(false)} />
     </header>
   );
 });

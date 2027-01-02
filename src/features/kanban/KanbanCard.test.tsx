@@ -8,6 +8,7 @@ import { KanbanCard, type KanbanCardProps } from './KanbanCard';
 import type { TaskPerson } from './lib/people';
 import { publishSignals, resetSignals } from '@/features/workspace/panel/signals';
 import { resetReviewResults } from './hooks/useReviewResult';
+import { doneWhen, dueWords } from './lib/taskState';
 import { makeTask, running } from './testTasks';
 
 const world = vi.hoisted(() => ({
@@ -39,7 +40,7 @@ const prompt = (sessionKey: string): QuestionPrompt => ({
 } as unknown as QuestionPrompt);
 
 function draw(props: Partial<KanbanCardProps> = {}) {
-  const moves = { approve: vi.fn(), start: vi.fn(), readAgain: vi.fn(() => Promise.resolve()) };
+  const moves = { approve: vi.fn(), start: vi.fn(), readAgain: vi.fn(() => Promise.resolve()), canStart: true };
   const onOpen = vi.fn();
   const task = props.task ?? makeTask();
   const view = render(<KanbanCard task={task} person={ada} onOpen={onOpen} moves={moves} {...props} />);
@@ -72,9 +73,22 @@ describe('a card on the board', () => {
   it('counts the time while its agent works, with a blue edge', () => {
     const { card } = draw({ task: working });
     expect(card).toHaveAttribute('data-edge', 'live');
+    expect(card).toHaveTextContent('Executing');
     expect(card).toHaveTextContent('5:07');
     act(() => { vi.advanceTimersByTime(2000); });
     expect(card).toHaveTextContent('5:09');
+  });
+
+  it.each(['tall', 'low'] as const)('shows unconfirmed and queued runs without a live clock on a %s card', (form) => {
+    world.steps = steps(2, 1);
+    const view = draw({ form, task: { ...working, run: { ...working.run!, phase: undefined } } });
+    expect(view.card).toHaveTextContent('Awaiting confirmation');
+    expect(view.card).not.toHaveAttribute('data-edge');
+    expect(view.card).not.toHaveTextContent(/5:07|Executing|Step 1/);
+    view.rerender(<KanbanCard form={form} task={{ ...working, run: { ...working.run!, phase: 'queued' } }} person={ada} onOpen={view.onOpen} />);
+    expect(view.card).toHaveTextContent('Queued');
+    expect(view.card).not.toHaveAttribute('data-edge');
+    expect(view.card).not.toHaveTextContent(/5:07|Executing|Step 1/);
   });
 
   it('draws up to eight steps, and says how many there are when there are more', () => {
@@ -155,12 +169,32 @@ describe('a card on the board', () => {
     const off = render(<KanbanCard task={task} person={ada} onOpen={vi.fn()} moves={{ ...moves, canStart: false }} />);
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     off.unmount();
-    render(<KanbanCard task={makeTask({ id: 'none', status: 'todo', assignee: null })} person={ada} onOpen={vi.fn()} moves={moves} />);
+    render(<KanbanCard task={makeTask({ id: 'none', status: 'todo', assignee: undefined })} person={ada} onOpen={vi.fn()} moves={moves} />);
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
   });
 
+  it.each(['tall', 'low'] as const)('withholds Start, retry and approval on a blocked %s card', (form) => {
+    for (const task of [
+      makeTask({ assignee: 'agent:ada', unresolvedPrerequisiteCount: 1 }),
+      makeTask({ assignee: 'agent:ada', unresolvedPrerequisiteCount: 1, run: { ...running, status: 'error' } }),
+      makeTask({ status: 'review', unresolvedPrerequisiteCount: 1, outcome: { kind: 'success', at: 5, reason: 'Passed.' } }),
+    ]) {
+      const view = draw({ form, task });
+      expect(view.card).toHaveTextContent(/waits for 1/i);
+      expect(within(view.card).queryByRole('button', { name: /^(Start|Try again|Approve)$/ })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it.each(['partial', 'failure', 'refusal', 'no-result'] as const)('does not offer approval for a %s result', (kind) => {
+    const task = makeTask({ status: 'review', run: { ...running, status: 'done' }, outcome: { kind, reason: 'Incomplete.', at: 5 } });
+    const { card } = draw({ task });
+    expect(card).toHaveTextContent('Approval requires a successful outcome.');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
   it('reads a missing result again and never starts a new run', async () => {
-    const task = makeTask({ run: { ...running, status: 'error', error: 'Result unavailable', resultUnavailable: true } });
+    const task = makeTask({ unresolvedPrerequisiteCount: 1, run: { ...running, status: 'error', error: 'Result unavailable', resultUnavailable: true } });
     const { moves } = draw({ task });
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Read it again' }));
@@ -176,17 +210,20 @@ describe('a card on the board', () => {
   });
 
   it('shows what it waits for and when it is due, in red once that has passed', () => {
-    draw({ task: makeTask({ unresolvedPrerequisiteCount: 1, dueAt: new Date(2026, 10, 27, 12).getTime() }) });
+    const due = new Date(2026, 10, 27, 12).getTime();
+    draw({ task: makeTask({ unresolvedPrerequisiteCount: 1, dueAt: due }) });
     expect(screen.getByText('waits for 1')).toBeInTheDocument();
-    expect(screen.getByText('27 Nov').closest('time')).not.toHaveClass('text-red-text');
-    draw({ task: makeTask({ id: 'b', dueAt: new Date(2026, 10, 20, 12).getTime() }) });
-    expect(screen.getByText('20 Nov').closest('time')).toHaveClass('text-red-text');
+    expect(screen.getByText(dueWords({ dueAt: due }, NOW)!.text).closest('time')).not.toHaveClass('text-red-text');
+    const overdue = new Date(2026, 10, 20, 12).getTime();
+    draw({ task: makeTask({ id: 'b', dueAt: overdue }) });
+    expect(screen.getByText(dueWords({ dueAt: overdue }, NOW)!.text).closest('time')).toHaveClass('text-red-text');
   });
 
   it('is flat and dark when it is done, with the time, and without its text', () => {
-    const { card } = draw({ task: makeTask({ status: 'done', completedAt: new Date(2026, 10, 23, 9, 42).getTime(), descriptionPreview: 'Text.' }) });
+    const completedAt = new Date(2026, 10, 23, 9, 42).getTime();
+    const { card } = draw({ task: makeTask({ status: 'done', completedAt, descriptionPreview: 'Text.' }) });
     expect(card).toHaveAttribute('data-rest');
-    expect(card).toHaveTextContent('today 09:42');
+    expect(card).toHaveTextContent(doneWhen({ completedAt }, NOW));
     expect(card).not.toHaveTextContent('Text.');
   });
 
@@ -214,7 +251,7 @@ describe('a card on the board', () => {
 
 describe('a low card', () => {
   it.each([
-    ['the first sentence of a result', { task: makeTask({ status: 'review', result: 'Twenty runs pass. And more.' }) }, 'Twenty runs pass'],
+    ['the first sentence of a result', { task: makeTask({ status: 'review', result: 'Twenty runs pass. And more.', outcome: { kind: 'success', reason: 'Twenty checks passed.', at: 5 } }) }, 'Twenty runs pass'],
     ['a stopped run', { task: makeTask({ run: { ...running, status: 'aborted' as const } }) }, 'Stopped'],
     ['a failed run', { task: makeTask({ run: { ...running, status: 'error' as const, error: 'No answer.' } }) }, 'No answer.'],
     ['what it waits for', { task: makeTask({ unresolvedPrerequisiteCount: 1 }), waitsFor: 'Write the docs' }, 'Waits for Write the docs'],
@@ -237,7 +274,7 @@ describe('a low card', () => {
 });
 
 describe('the result on a card in Review', () => {
-  const reviewed = makeTask({ status: 'review', assignee: 'agent:ada', descriptionPreview: 'Fix the test.', resultAt: 5 });
+  const reviewed = makeTask({ status: 'review', assignee: 'agent:ada', descriptionPreview: 'Fix the test.', resultAt: 5, outcome: { kind: 'success', reason: 'All checks passed.', at: 5 } });
   const answers = (result: string | null) => vi.fn<(url: string) => Promise<Response>>(() => Promise.resolve(
     new Response(JSON.stringify(result === null ? { error: 'not_found' } : { ...reviewed, result }), { status: result === null ? 404 : 200 }),
   ));

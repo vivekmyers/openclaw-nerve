@@ -35,7 +35,7 @@ function startServer(start: ShownTask[]) {
   }, targetIndex));
   vi.spyOn(taskRequests, 'execute').mockImplementation((id, { version }) => change(id, version, { status: 'in-progress', run: running }));
   vi.spyOn(taskRequests, 'approve').mockImplementation((id, { version }) => change(id, version, { status: 'done' }));
-  vi.spyOn(taskRequests, 'reject').mockImplementation((id, { version }) => change(id, version, { status: 'todo', run: undefined }));
+  vi.spyOn(taskRequests, 'reject').mockImplementation((id, { version, start }) => change(id, version, start ? { status: 'in-progress', run: running } : { status: 'todo', run: undefined }));
   vi.spyOn(taskRequests, 'remove').mockImplementation((id, version) => {
     const found = server.rows.find((row) => row.id === id);
     if (found && found.version !== version) return Promise.reject(new TaskRequestError(409, { error: 'version_conflict', latest: found }));
@@ -168,7 +168,7 @@ describe('useTaskMoves', () => {
 
   it('approves onto the top of Done and undoes it back into Review', async () => {
     const board = setUp([task('a', { status: 'review' }), task('b', { status: 'done' })]);
-    act(() => board.moves().approve(board.card('a')));
+    await act(async () => { await board.moves().approve(board.card('a')); });
     expect(board.lane('done')).toBe('a b');
     await settle();
     expect(said(board.toasts)).toEqual(['Approved.']);
@@ -191,6 +191,14 @@ describe('useTaskMoves', () => {
     act(() => { sent = board.moves().sendBack(board.card('b'), 'Shorter.'); });
     await settle();
     expect(await sent!).toBe(false);
+  });
+
+  it('returns feedback without starting a blocked task', async () => {
+    const board = setUp([task('a', { status: 'review', assignee: 'agent:ada', unresolvedPrerequisiteCount: 1 })]);
+    await act(async () => { await board.moves().sendBack(board.card('a'), 'Finish the checks.'); });
+    expect(taskRequests.reject).toHaveBeenCalledWith('a', { version: 1, note: 'Finish the checks.' });
+    expect(board.lane('todo')).toBe('a');
+    expect(said(board.toasts)).toEqual(['Sent back.']);
   });
 
   it('hands out what a move returned, for the page of a task that the rows leave out', async () => {

@@ -1,3 +1,4 @@
+import type { TaskFollowUp } from '../types';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isAhead, useOnTheWay } from '@/features/attention/onTheWay';
 import type { ToastMessage } from '@/hooks/useToast';
@@ -43,7 +44,7 @@ export interface TaskMoves {
   start: (task: ShownTask) => void;
   /** Stops the agent and puts the card on top of To do. */
   stop: (task: ShownTask) => void;
-  approve: (task: ShownTask) => void;
+  approve: (task: ShownTask, followUp?: TaskFollowUp) => Promise<boolean>;
   /** Resolves with whether the note reached the task, so what was written is only let go then. */
   sendBack: (task: ShownTask, note: string) => Promise<boolean>;
   readAgain: (task: ShownTask) => Promise<void>;
@@ -168,7 +169,7 @@ export function useTaskMoves({ rows, filtered, fetchTasks, laneTitle, nameOf, ca
     const to = placeIn(task, status, index);
     const does = effectOf(task, status, latest.current.canStart);
     // The server would refuse it, and the card stays where it is
-    const how = does === 'unread' ? null : { to: { status, index }, how: does === 'starts' || does === 'stops' ? does : 'moves' as const };
+    const how = does === 'unread' || does === 'blocked' ? null : { to: { status, index }, how: does === 'starts' || does === 'stops' ? does : 'moves' as const };
     void perform(task, how, (context) => moveTask(context, to), 'The task was not moved.');
   }, [perform, placeIn]);
 
@@ -184,12 +185,12 @@ export function useTaskMoves({ rows, filtered, fetchTasks, laneTitle, nameOf, ca
     void perform(task, { to: { status: 'todo', index: 0 }, how: 'stops' }, (context) => moveTask(context, { status: 'todo', index: 0 }), 'The agent was not stopped.');
   }, [perform]);
 
-  const approve = useCallback((task: ShownTask) => {
-    void perform(task, { to: { status: 'done', index: 0 }, how: 'moves' }, approveTask, 'The task was not approved.');
+  const approve = useCallback((task: ShownTask, followUp?: TaskFollowUp) => {
+    return perform(task, followUp ? null : { to: { status: 'done', index: 0 }, how: 'moves' }, (context) => approveTask(context, followUp), 'The task was not approved.');
   }, [perform]);
 
   const returnTask = useCallback((task: ShownTask, note: string) => {
-    const starts = taskAgentId(task) !== null;
+    const starts = taskAgentId(task) !== null && (task.unresolvedPrerequisiteCount ?? 0) === 0;
     const to = starts && latest.current.canStart
       ? { status: WORK_LANE, index: laneOf(latest.current.shown, WORK_LANE).length }
       : { status: 'todo', index: laneOf(latest.current.shown, 'todo').length };

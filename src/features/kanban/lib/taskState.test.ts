@@ -11,7 +11,9 @@ describe('where a task stands', () => {
   it.each([
     ['nobody is on it', makeTask(), 'waiting', 'off'],
     ['its agent works', makeTask({ status: 'in-progress', run: running }), 'working', 'live'],
-    ['it was dropped on In progress a moment ago', makeTask({ status: 'in-progress', pending: 'starts' }), 'working', 'live'],
+    ['it was dropped on In progress a moment ago', makeTask({ status: 'in-progress', pending: 'starts' }), 'unconfirmed', 'off'],
+    ['the gateway has queued the run', makeTask({ run: { ...running, phase: 'queued' } }), 'queued', 'off'],
+    ['an older run has no phase', makeTask({ run: { ...running, phase: undefined } }), 'unconfirmed', 'off'],
     ['its result is there', makeTask({ status: 'review', run: ended('done') }), 'review', 'operator'],
     ['somebody put it into Review by hand', makeTask({ status: 'review', run: ended('error') }), 'review', 'operator'],
     ['its run was stopped', makeTask({ run: ended('aborted') }), 'stopped', 'off'],

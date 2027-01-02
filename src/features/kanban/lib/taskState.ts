@@ -8,11 +8,12 @@ import type { KanbanTask } from '../types';
 import { assigneeAgentId } from '../tone';
 
 /**
- * waiting: nobody is on it. working: its agent runs. asks: the run waits for an answer.
+ * waiting: nobody is on it. queued: waiting to run. unconfirmed: no gateway phase yet.
+ * working: the gateway confirmed execution. asks: the run waits for an answer.
  * review: it waits for the operator's OK. stopped: the last run was cut short. failed: it broke.
  * missing: the run ended, but what it answered could not be read. done: finished, or called off.
  */
-export type TaskState = 'waiting' | 'working' | 'asks' | 'review' | 'stopped' | 'failed' | 'missing' | 'done';
+export type TaskState = 'waiting' | 'queued' | 'unconfirmed' | 'working' | 'asks' | 'review' | 'stopped' | 'failed' | 'missing' | 'done';
 
 /** A task with the move that is still on its way to the server. */
 export interface ShownTask extends KanbanTask {
@@ -25,10 +26,14 @@ export function isFinished(task: Pick<KanbanTask, 'status'>): boolean {
 }
 
 export function taskState(task: ShownTask, asks = false): TaskState {
-  if (task.pending === 'starts') return 'working';
+  if (task.pending === 'starts') return 'unconfirmed';
   if (isFinished(task)) return 'done';
   if (task.pending === 'stops') return 'stopped';
-  if (task.run?.status === 'running') return asks ? 'asks' : 'working';
+  if (task.run?.status === 'running') {
+    if (asks) return 'asks';
+    if (task.run.phase === 'executing') return 'working';
+    return task.run.phase === 'queued' ? 'queued' : 'unconfirmed';
+  }
   if (task.status === 'review') return 'review';
   if (task.run?.resultUnavailable) return 'missing';
   if (task.run?.status === 'error') return 'failed';
@@ -38,6 +43,8 @@ export function taskState(task: ShownTask, asks = false): TaskState {
 
 const LIGHT: Record<TaskState, PaneState> = {
   waiting: 'off',
+  queued: 'off',
+  unconfirmed: 'off',
   working: 'live',
   asks: 'operator',
   review: 'operator',
@@ -57,6 +64,20 @@ export function reasonOf(task: KanbanTask): string | null {
   if (isFinished(task) || task.run?.status === 'running') return null;
   if (task.run?.resultUnavailable) return 'The agent finished, but its answer could not be read.';
   return task.run?.error?.trim() || null;
+}
+
+export function approvalReason(task: KanbanTask): string | undefined {
+  if (task.status !== 'review') return 'Only tasks in Review can be approved.';
+  if ((task.unresolvedPrerequisiteCount ?? 0) > 0) return 'Finish the prerequisites before approving.';
+  if (task.approvalBlock) return task.approvalBlock;
+  if (task.run?.resultUnavailable) return 'Read the result again before approving.';
+  if (task.run && task.run.status !== 'done') return 'The run did not finish successfully.';
+  if (task.approvalNeedsEvidence) return 'Approval needs evidence of delivery.';
+  if (task.outcome) return task.outcome.kind === 'success' ? undefined : 'Approval requires a successful outcome.';
+  if (task.run || task.result || task.resultAt != null || task.outcomeHistory?.length || task.prerequisiteIds?.length) {
+    return 'No successful outcome was recorded.';
+  }
+  return undefined;
 }
 
 /** The agent behind a task: the one it is assigned to, or the one whose run it was. */
@@ -119,9 +140,18 @@ export function plainWords(markdown: string | undefined): string {
 /** More than two lines of a card ever show. */
 const OPENING = 1000;
 
+/** A result without the kanban proposal markers the agent ended it with, closed or not. */
+export function withoutMarkers(result: string): string {
+  return result
+    .replace(/\[kanban:(create|update)\][\s\S]*?\[\/kanban:\1\]/g, '')
+    .replace(/\[kanban:(?:create|update)\][\s\S]*$/, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** What a result opens with: its words up to the first block of code. */
 export function openingOf(result: string): string {
-  const words = result.split(/^[ \t]*(?:```|~~~)/m).find((part) => part.trim()) ?? '';
+  const words = withoutMarkers(result).split(/^[ \t]*(?:```|~~~)/m).find((part) => part.trim()) ?? '';
   return words.slice(0, OPENING);
 }
 

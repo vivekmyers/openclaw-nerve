@@ -2,7 +2,7 @@
  * The requests behind a task, one function each, without a word about the board around them. What
  * they are combined to is in moves.ts.
  */
-import type { KanbanTask, TaskFeedback, TaskPriority, TaskStatus } from '../types';
+import type { KanbanTask, TaskFeedback, TaskFollowUp, TaskOutcomeKind, TaskPriority, TaskStatus } from '../types';
 
 /** The neighbour a card is put beside, so cards that a filter hides keep their place. */
 export interface Anchor {
@@ -140,7 +140,12 @@ export const taskRequests = {
     return send(pathOf(id, '/retry-result'), 'POST', seen);
   },
 
-  approve(id: string, seen: { version: number }): Promise<KanbanTask> {
+  /** Correct the outcome class of the latest run. */
+  setOutcome(id: string, change: { version: number; kind: TaskOutcomeKind; note?: string }): Promise<KanbanTask> {
+    return send(pathOf(id, '/outcome'), 'POST', change);
+  },
+
+  approve(id: string, seen: { version: number; followUp?: TaskFollowUp }): Promise<KanbanTask> {
     return send(pathOf(id, '/approve'), 'POST', seen);
   },
 

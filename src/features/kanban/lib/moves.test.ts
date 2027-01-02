@@ -117,6 +117,23 @@ describe('starting an agent', () => {
     expect(started).toMatchObject({ said: 'Ada started.', undo: { stops: 'Ada', to: { status: 'todo', index: 2 } }, task: { version: 6 } });
   });
 
+  it.each([
+    ['queued', 'Queued. Waiting for the gateway to confirm execution.'],
+    [undefined, 'The gateway has not confirmed execution.'],
+  ] as const)('does not announce a start for phase %s', async (phase, said) => {
+    const returned = ada({ status: 'in-progress', run: { ...running, phase } });
+    const { context } = setUp(ada(), { requests: { execute: async () => returned, reject: async () => returned } });
+    expect((await startTask(context, null)).said).toBe(said);
+    expect((await sendBack(context, 'One more check.', true)).said).toBe(`Sent back. ${said}`);
+  });
+
+  it('refuses a blocked drop before moving the card or requesting execution', async () => {
+    const { context, requests } = setUp(ada({ status: 'review', unresolvedPrerequisiteCount: 1 }));
+    expect((await refused(moveTask(context, { status: 'in-progress', index: 0 }))).message).toMatch(/prerequisites/);
+    expect(requests.reorder).not.toHaveBeenCalled();
+    expect(requests.execute).not.toHaveBeenCalled();
+  });
+
   it('says that an older task has no creation', async () => {
     const { requests, context } = setUp(ada({ creationId: undefined }));
     await startTask(context, null);
@@ -220,7 +237,7 @@ describe('undo', () => {
 });
 
 describe('approve, send back and read again', () => {
-  const review = () => ada({ status: 'review', run: { ...running, status: 'done' } });
+  const review = () => ada({ status: 'review', run: { ...running, status: 'done' }, outcome: { kind: 'success', at: 5, reason: 'Verified.' } });
 
   it('approves the version that was seen and puts the card on top of Done', async () => {
     const { requests, context } = setUp(review());
@@ -228,6 +245,13 @@ describe('approve, send back and read again', () => {
     expect(requests.approve).toHaveBeenCalledWith('one', { version: 4 });
     expect(requests.reorder).toHaveBeenCalledWith('one', { version: 5, targetStatus: 'done', targetIndex: 0 });
     expect(approved).toMatchObject({ said: 'Approved.', undo: { to: { status: 'review', index: 2 } } });
+  });
+
+  it('does not submit approval when the server requires evidence', async () => {
+    const { context, requests } = setUp({ ...review(), approvalBlock: 'Verification is missing.' });
+    expect((await refused(approveTask(context))).message).toBe('Verification is missing.');
+    expect(requests.approve).not.toHaveBeenCalled();
+    expect(requests.reorder).not.toHaveBeenCalled();
   });
 
   it('stays approved when its place could not be set', async () => {

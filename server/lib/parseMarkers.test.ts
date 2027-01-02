@@ -97,3 +97,16 @@ describe('stripKanbanMarkers', () => {
     expect(clean).toContain('End.');
   });
 });
+
+describe('unclosed kanban markers', () => {
+  const unclosed = 'I could not reach Beacon.\n\n[kanban:update]{"id":"make-pills","description":"Finish on this card."}';
+  it('server strip hides an unclosed trailing marker', () => {
+    expect(stripKanbanMarkers(unclosed)).toBe('I could not reach Beacon.');
+  });
+  it('client display hides unclosed and closed markers', async () => {
+    const { withoutMarkers } = await import('../../src/features/kanban/lib/taskState.js');
+    expect(withoutMarkers(unclosed)).toBe('I could not reach Beacon.');
+    expect(withoutMarkers('Done.\n\n[kanban:create]{"title":"x"}[/kanban:create]')).toBe('Done.');
+    expect(withoutMarkers('Plain [kanban] text.')).toBe('Plain [kanban] text.');
+  });
+});

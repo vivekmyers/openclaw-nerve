@@ -19,11 +19,15 @@ import { useSteadyField } from '../hooks/useSteadyField';
 import { useTaskEdit } from '../hooks/useTaskEdit';
 import { runningChat, useTaskQuestions, useWaitsForOk } from '../hooks/useTaskQuestions';
 import type { TaskBoard } from '../hooks/useTaskBoard';
+import { waitsFor } from '../lib/laneWords';
 import { WORK_LANE } from '../lib/moves';
 import { taskRequests } from '../lib/taskRequests';
 import { readTaskDraft, writeTaskDraft, type TaskDraft } from '../lib/taskDrafts';
-import { isFinished, lightOf, reasonOf, taskState, type ShownTask, type TaskState } from '../lib/taskState';
+import { approvalReason, isFinished, lightOf, reasonOf, taskState, withoutMarkers, type ShownTask, type TaskState } from '../lib/taskState';
 import { addedWords, dayWords, standingOf } from '../lib/taskWords';
+import { OUTCOME_LABEL, outcomeBadge, outcomeDetail } from '../lib/outcomeWords';
+import type { TaskOutcomeKind } from '../types';
+import { ToneChip, outcomeLook } from '../ToneChip';
 import { AskedPart } from './AskedPart';
 import { TaskAttachments } from '../TaskAttachments';
 import { SoFar } from './SoFar';
@@ -62,8 +66,12 @@ export function TaskPage({ id, board, onClose, onOpenTask, onOpenChat, besideCha
 
   // The screen is ahead of the server while a move is on its way
   const move = board.moves.underWay(id);
-  const known = replaced ? null : full;
-  const task: ShownTask | null = known && move?.to ? { ...known, status: move.to.status, pending: move.how } : known;
+  let task: ShownTask | null = replaced ? null : full;
+  if (task && row && row.version === task.version && row.unresolvedPrerequisiteCount !== undefined
+    && row.unresolvedPrerequisiteCount !== task.unresolvedPrerequisiteCount) {
+    task = { ...task, unresolvedPrerequisiteCount: row.unresolvedPrerequisiteCount, approvalBlock: row.approvalBlock };
+  }
+  if (task && move?.to) task = { ...task, status: move.to.status, pending: move.how };
   const { moves } = board;
   // The bar is the same one before and after the task is here, so the focus on its way back stays
   return (
@@ -185,16 +193,24 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
     }
   }, [task, keep]);
 
+  const setOutcome = useCallback(async (kind: TaskOutcomeKind) => {
+    keep(await taskRequests.setOutcome(task.id, { version: task.version, kind }));
+  }, [task, keep]);
+
   const removeImage = useCallback(async (attachmentId: string) => {
     const updated = await taskRequests.removeAttachment(task.id, task.version, attachmentId);
     keep(updated);
   }, [task, keep]);
 
-  const working = state === 'working' || state === 'asks';
+  const working = state === 'working' || state === 'asks' || state === 'queued' || state === 'unconfirmed';
+  const dependency = working || isFinished(task) ? undefined : waitsFor(task, (id) => board.rows.find((row) => row.id === id));
+  const reviewBlock = state === 'review' ? approvalReason(task) : undefined;
   const waits = !working && (task.status === 'backlog' || task.status === 'todo');
   const notes = task.feedback.filter((one) => one.note.trim());
   const effect = moves.effectOf(task, WORK_LANE);
-  const moveNote = working ? `Moving it stops ${agentName ?? 'the agent'}`
+  const moveNote = state === 'queued' || state === 'unconfirmed' ? 'Moving it cancels the run'
+    : working ? `Moving it stops ${agentName ?? 'the agent'}`
+    : dependency !== undefined ? null
     : effect === 'cannot-start' ? 'This gateway cannot start agents from here'
     : effect === 'starts' && !isFinished(task) && task.status !== 'review' ? `${laneTitle(WORK_LANE)} starts ${agentName}`
     : null;
@@ -212,10 +228,17 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
             ? <Button variant="main" onClick={() => onOpenChat(chat)}><MessageSquare aria-hidden="true" />Open the chat</Button>
             : (
               <Leaving key={`${state} ${task.pending ?? ''}`} onLeave={stay}>
-                <TitleAction task={task} state={state} agentName={agentName} canStart={effect !== 'cannot-start'} moves={moves} />
+                <TitleAction task={task} state={state} agentName={agentName} canStart={moves.canStart && dependency === undefined} moves={moves} />
               </Leaving>
             )}
         />
+        {dependency !== undefined ? (
+          <p className="type-small task-note" role="status">Waits for {dependency} before it can {state === 'review' ? 'be approved' : 'start'}.</p>
+        ) : reviewBlock && (
+          <p className="type-small task-note text-operator-text" role="status">
+            {reviewBlock} {task.approvalNeedsEvidence ? 'Send it back for evidence or include verification in an operator approval note via the API.' : 'Send it back if it needs more work.'}
+          </p>
+        )}
         {refreshError && (
           <p role="alert" className="type-small task-note text-red-text">
             Could not refresh the task. {refreshError} <WordButton onClick={onRetry}>Retry</WordButton>
@@ -249,8 +272,15 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
         {questions.length > 0 && (
           <PanelPart name="Question"><TaskQuestion prompts={questions} main={!beside && !asksOk} onLeave={stay} /></PanelPart>
         )}
-        {task.result?.trim() && !working && (
-          <PanelPart name="Result"><TaskText text={task.result} className="type-reading" /></PanelPart>
+        {task.result && withoutMarkers(task.result) && !working && (
+          <PanelPart name="Result"><TaskText text={withoutMarkers(task.result)} className="type-reading" /></PanelPart>
+        )}
+        {task.outcome && !working && (
+          <PanelPart name="Outcome">
+            <p className="type-card"><ToneChip {...outcomeLook(task.outcome.kind)} data={{ 'data-outcome': task.outcome.kind }}>{outcomeBadge(task.outcome)}</ToneChip></p>
+            <p className="type-small whitespace-pre-wrap">{outcomeDetail(task.outcome)}</p>
+            <OutcomeFix current={task.outcome.kind} onPick={setOutcome} />
+          </PanelPart>
         )}
         {state === 'review' && (
           <YourCall
@@ -259,7 +289,10 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
             note={draft.call ?? ''}
             main={!beside}
             onNote={(call) => write({ call })}
-            onApprove={() => { moves.approve(task); onClose(); }}
+            onApprove={dependency === undefined && !reviewBlock && !task.pending ? async (followUp) => {
+              if (followUp) { if (await moves.approve(task, followUp)) onClose(); }
+              else { moves.approve(task); onClose(); }
+            } : undefined}
             onSendBack={(note) => {
               // Until the note has reached the task it stays here
               void moves.sendBack(task, note).then((sent) => { if (sent) writeTaskDraft(task, { call: '' }); });
@@ -288,7 +321,7 @@ function OpenTask({ task, board, refreshError, onRetry, keep, onClose, onOpenTas
           laneTitle={laneTitle}
           moveNote={moveNote}
           onMove={(status) => moves.move(task, status, 0)}
-          canReassign={!working && state !== 'review' && !task.pending}
+          canReassign={!working && !task.pending}
           personName={person.kind === 'nobody' ? 'Nobody' : person.name}
           added={addedWords(task, now, (agent) => people.agent(agent).name)}
           onSave={(change, clashes) => edit(task, () => change, clashes)}
@@ -311,20 +344,49 @@ function linkWords(saved: Awaited<ReturnType<ReturnType<typeof useTaskEdit>>>): 
 }
 
 /** The one thing to do at the top: start, try again, read the result again, or a clock with Stop. */
+const OUTCOME_CHOICES: TaskOutcomeKind[] = ['success', 'partial', 'failure', 'refusal', 'no-result'];
+
+/** When the class is wrong: one click sets the right one. */
+function OutcomeFix({ current, onPick }: { current: TaskOutcomeKind; onPick: (kind: TaskOutcomeKind) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState('');
+  return (
+    <div className="outcome-fix mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Correct the outcome">
+      <span className="type-small text-muted-foreground">Wrong? Set it to</span>
+      {OUTCOME_CHOICES.filter((kind) => kind !== current).map((kind) => (
+        <button
+          key={kind}
+          type="button"
+          disabled={busy}
+          className="outcome-fix-choice"
+          onClick={() => {
+            setBusy(true);
+            setFailed('');
+            onPick(kind).catch((err: unknown) => setFailed(err instanceof Error ? err.message : 'Not saved.')).finally(() => setBusy(false));
+          }}
+        >
+          <ToneChip {...outcomeLook(kind)}>{OUTCOME_LABEL[kind]}</ToneChip>
+        </button>
+      ))}
+      {failed && <span className="type-small" role="alert">{failed}</span>}
+    </div>
+  );
+}
+
 function TitleAction({ task, state, agentName, canStart, moves }: {
   task: ShownTask; state: TaskState; agentName: string | null; canStart: boolean; moves: TaskBoard['moves'];
 }) {
   const changes = useChanges();
   if (task.pending) return null;
-  if (state === 'working' && task.run) {
+  if ((state === 'working' || state === 'queued' || state === 'unconfirmed') && task.run) {
     return (
       <div className="flex shrink-0 items-center gap-[1.0667rem]">
-        <span className="type-mono text-live-text"><RowClock since={task.run.startedAt} /></span>
+        {state === 'working' && <span className="type-mono text-live-text"><RowClock since={task.run.startedAt} /></span>}
         <Button {...changes} data-stands="stop" onClick={() => moves.stop(task)}>Stop</Button>
       </div>
     );
   }
-  if (state === 'missing') return <Button {...changes} variant="main" data-stands="read" onClick={() => void moves.readAgain(task)}>Read it again</Button>;
+  if (state === 'missing' || (state === 'review' && task.run?.resultUnavailable)) return <Button {...changes} variant="main" data-stands="read" onClick={() => void moves.readAgain(task)}>Read it again</Button>;
   if (!canStart) return null;
   if (state === 'failed') return <Button {...changes} variant="main" data-stands="again" onClick={() => moves.start(task)}>Try again</Button>;
   if (agentName && task.assignee && (state === 'waiting' || state === 'stopped')) {

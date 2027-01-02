@@ -21,7 +21,7 @@ export function makeTask(change: Partial<ShownTask> = {}): ShownTask {
   };
 }
 
-export const running = { sessionKey: 'kanban-root:one', childSessionKey: 'agent:ada:subagent:1', parentSessionKey: 'agent:ada:main', startedAt: 1, status: 'running' as const };
+export const running = { sessionKey: 'kanban-root:one', childSessionKey: 'agent:ada:subagent:1', parentSessionKey: 'agent:ada:main', startedAt: 1, status: 'running' as const, phase: 'executing' as const };
 
 /** Requests that answer with the task they were sent for, one version on. Replace what a test needs. */
 export function makeRequests(task: ShownTask, change: Partial<TaskRequests> = {}) {
@@ -42,7 +42,7 @@ export function makeRequests(task: ShownTask, change: Partial<TaskRequests> = {}
     execute: vi.fn<TaskRequests['execute']>(() => next({ status: 'in-progress', run: running, result: undefined })),
     retryResult: vi.fn<TaskRequests['retryResult']>(() => next({ status: 'review', result: 'Done.' })),
     approve: vi.fn<TaskRequests['approve']>(() => next({ status: 'done' })),
-    reject: vi.fn<TaskRequests['reject']>(() => next({ status: 'todo', run: undefined })),
+    reject: vi.fn<TaskRequests['reject']>((_id, { start }) => next(start ? { status: 'in-progress', run: running } : { status: 'todo', run: undefined })),
     remove: vi.fn<TaskRequests['remove']>(() => Promise.resolve()),
     ...change,
   };
