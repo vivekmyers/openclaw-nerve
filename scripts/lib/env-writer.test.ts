@@ -349,6 +349,23 @@ describe('writeEnvFile with an existing .env', () => {
     expect(out).not.toContain(PRESERVED_HEADER);
   });
 
+  it('sets an approved Control UI origin once and keeps it across setup runs', () => {
+    const frameAncestor = 'http://127.0.0.1:18789';
+    writeEnvFile(envPath, BASE_CONFIG, { frameAncestor });
+    writeEnvFile(envPath, BASE_CONFIG);
+    expect(parseDotenv(readFileSync(envPath)).NERVE_FRAME_ANCESTORS).toBe(frameAncestor);
+  });
+
+  it.each(['', 'https://ui.example.org https://other.example.org'])('preserves a frame policy of "%s"', value => {
+    const original = `export NERVE_FRAME_ANCESTORS="${value}" # trusted sites`;
+    writeFileSync(envPath, original);
+    expect(loadExistingEnv(envPath)).toHaveProperty('NERVE_FRAME_ANCESTORS', value);
+    writeEnvFile(envPath, BASE_CONFIG, { frameAncestor: 'http://127.0.0.1:18789' });
+    const out = readFileSync(envPath, 'utf8');
+    expect(out).toContain(original);
+    expect(parseDotenv(out).NERVE_FRAME_ANCESTORS).toBe(value);
+  });
+
   it('is stable across repeated runs', () => {
     const first = rewrite(
       '# why\nNERVE_PUBLIC_ORIGIN=https://nerve.example.com\nTRUSTED_PROXIES=10.0.0.1\nDUP=1\nDUP=2\n',

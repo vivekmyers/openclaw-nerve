@@ -258,6 +258,8 @@ export interface WriteEnvOptions {
    * Default true. Pass false to start from nothing ("Start fresh").
    */
   preserveUnmanaged?: boolean;
+  /** A consented first-run value only. The operator owns this setting thereafter. */
+  frameAncestor?: string;
 }
 
 /** Publish secrets without exposing a permissive file, even briefly, or reusing a stale temp. */
@@ -288,9 +290,13 @@ function writePrivateFile(destination: string, content: string | Buffer): void {
 export function writeEnvFile(
   envPath: string,
   config: EnvConfig,
-  { preserveUnmanaged = true }: WriteEnvOptions = {},
+  { preserveUnmanaged = true, frameAncestor }: WriteEnvOptions = {},
 ): void {
-  const content = generateEnvContent(config, preserveUnmanaged ? readExistingEnv(envPath) : '');
+  const previous = preserveUnmanaged ? readExistingEnv(envPath) : '';
+  let content = generateEnvContent(config, previous);
+  if (frameAncestor && !Object.hasOwn(parseDotenv(previous), 'NERVE_FRAME_ANCESTORS')) {
+    content += `${formatEnvLine('NERVE_FRAME_ANCESTORS', frameAncestor)}\n`;
+  }
   writePrivateFile(envPath, content);
 }
 
@@ -305,7 +311,8 @@ export function loadExistingEnv(envPath: string): EnvConfig {
     // An empty SSL_PORT is meaningful: setup writes it to record HTTPS as
     // explicitly off. Keep it distinct from a missing key, which still means
     // "use the legacy default when certificates exist".
-    if (value || key === 'SSL_PORT') {
+    // An empty frame allowlist is also explicit: never offer to replace it.
+    if (value || key === 'SSL_PORT' || key === 'NERVE_FRAME_ANCESTORS') {
       config[key] = value;
     }
   }

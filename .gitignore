@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# The sidebar ships hand-written Control UI assets at the manifest paths.
+!/integrations/openclaw-plugin/dist/
 
 # The parts gallery is application source, not generated output.
 !/src/parts/

@@ -66,6 +66,7 @@ import { detectAgentDisplayNameDefault } from './lib/agent-name-default.js';
 import { printDeploymentGuides, shouldPrintDeploymentGuides } from './lib/deployment-guides.js';
 import { printNextSteps } from './lib/next-steps.js';
 import { installBundledSkills } from './lib/openclaw-skills.js';
+import { installSidebar } from './lib/openclaw-sidebar.js';
 import { collectHermesConnection } from './lib/hermes-connection.js';
 import { MISSING_ACCESS_MODE_LINES, NO_TTY_LINES, resolveSetupMode } from './lib/setup-mode.js';
 
@@ -196,7 +197,7 @@ async function main(): Promise<void> {
     3. Access Mode        — local, Tailscale IP, Tailscale Serve, LAN, or custom
     4. Authentication     — password protection (network mode)
     5. TTS Configuration  — optional text-to-speech API keys
-    6. Advanced Settings  — custom file paths (most users skip this)
+    6. Advanced Settings  — custom paths and optional local OpenClaw sidebar plugin
 
   Examples:
     npm run setup                                     # Interactive setup
@@ -274,6 +275,9 @@ async function main(): Promise<void> {
 
   // Run interactive setup
   const { config, openClaw } = await collectInteractive(existing, prereqs);
+  const frameAncestor = openClaw?.locality === 'local'
+    ? await offerSidebar(config, existing)
+    : undefined;
 
   // Write .env
   if (hasExisting) {
@@ -281,7 +285,7 @@ async function main(): Promise<void> {
     info(`Previous config backed up to ${backupPath.replace(PROJECT_ROOT + '/', '')}`);
   }
   // "Start fresh" also drops the keys setup does not manage; they stay in the backup.
-  writeEnvFile(ENV_PATH, config, { preserveUnmanaged: !startFresh });
+  writeEnvFile(ENV_PATH, config, { preserveUnmanaged: !startFresh, frameAncestor });
 
   console.log('');
   success('Configuration written to .env');
@@ -302,6 +306,28 @@ async function main(): Promise<void> {
 }
 
 // ── Interactive setup ────────────────────────────────────────────────
+
+async function offerSidebar(config: EnvConfig, existing: EnvConfig): Promise<string | undefined> {
+  const requested = await confirm({
+    theme: promptTheme,
+    message: 'Add Nerve to the local OpenClaw sidebar? OpenClaw will ask before installing the bundled plugin.',
+    default: false,
+  });
+  if (!requested || !installSidebar()) return;
+
+  dim('For a custom Nerve address, set plugins.entries.nerve.config.url. See integrations/openclaw-plugin/README.md.');
+  const origin = new URL(config.GATEWAY_URL || DEFAULTS.GATEWAY_URL).origin;
+  if (!Object.hasOwn(existing, 'NERVE_FRAME_ANCESTORS') && process.env.NERVE_FRAME_ANCESTORS === undefined &&
+      /^https?:\/\/[^\s/'"*;]+$/.test(origin)) {
+    const allow = await confirm({
+      theme: promptTheme,
+      message: `Allow ${origin} to frame Nerve? Only agree if this is your trusted Control UI origin.`,
+      default: false,
+    });
+    if (allow) return origin;
+  }
+  info('Check NERVE_FRAME_ANCESTORS in .env: include the exact trusted Control UI origin to allow embedding.');
+}
 
 async function collectOpenClawConnection(config: EnvConfig, existing: EnvConfig, prereqs: PrereqResult): Promise<GatewayLocation> {
   dim('Nerve connects to your OpenClaw gateway.');

@@ -1,0 +1,29 @@
+{
+  "id": "nerve",
+  "name": "Nerve",
+  "description": "Nerve, the full OpenClaw cockpit (chat, voice, kanban, files, terminals), as a Control UI sidebar page.",
+  "version": "0.2.1",
+  "activation": { "onStartup": true },
+  "uiCapabilities": ["page", "navigation"],
+  "catalog": { "sidebar": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "Nerve base URL. Empty: the Control UI host on port 3443 over Tailscale, else http://127.0.0.1:3080/."
+      },
+      "matchTheme": {
+        "type": "boolean",
+        "default": true,
+        "description": "Open Nerve in the OpenClaw palette that matches the Control UI's light or dark mode (this tab only)."
+      }
+    }
+  },
+  "controlUi": {
+    "entry": "dist/control-ui/index.js",
+    "styles": ["dist/control-ui/index.css"],
+    "navigationIcon": "assets/nerve.svg"
+  }
+}

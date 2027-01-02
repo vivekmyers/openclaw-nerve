@@ -39,6 +39,7 @@
     "start:server": "tsx server/index.ts",
     "prod": "npm run build && node server-dist/index.js",
     "setup": "tsx scripts/setup.ts",
+    "sidebar:install": "tsx scripts/install-sidebar.ts",
     "skills:install": "tsx scripts/install-skills.ts",
     "test": "vitest",
     "test:coverage": "vitest --coverage",
