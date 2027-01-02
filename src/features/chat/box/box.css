@@ -715,23 +715,20 @@
   /* The tint reaches past the word, and the margin gives that room back: the letters keep their place and
      the lines break where the field breaks them. A plate that runs over a line end is cut there, because one
      closed on each line would push the letters of the next. */
-  :is(.box-field, .desk-ask-wrap, .desk-field-wrap):has(.pill-mirror) > :is(textarea, .pill-mirror) {
-    word-spacing: 0.68em;
-  }
   .pill-mirror .pill {
-    margin-inline: -0.38em;
-    padding: 0.09em 0.38em;
+    margin-inline: -0.18em;
+    padding: 0.09em 0.18em;
     color: transparent;
     -webkit-box-decoration-break: slice;
     box-decoration-break: slice;
   }
   .pill-mirror .pill-tight-end {
-    padding-inline-end: 0.32em;
-    margin-inline-end: -0.32em;
+    padding-inline-end: 0.055em;
+    margin-inline-end: -0.055em;
   }
   .pill-mirror .pill-tight-start {
-    padding-inline-start: 0.32em;
-    margin-inline-start: -0.32em;
+    padding-inline-start: 0.055em;
+    margin-inline-start: -0.055em;
   }
   .box-shortcuts {
     display: flex;
