@@ -182,6 +182,18 @@ function NerveBoard({
   const autoLink = useLocalAutoLink(rows, board.updateTask);
   const { updateTask, fetchTasks: refetch } = board;
   const dagActions = useMemo<DagActions>(() => ({
+    waitFor: async (id, prerequisite) => {
+      const task = rows.find((row) => row.id === id)!;
+      const parent = rows.find((row) => row.id === prerequisite)!;
+      if ((task.status !== 'backlog' && task.status !== 'todo') || task.run?.status === 'running') {
+        throw new Error('Only tasks in Backlog or To do can add prerequisites.');
+      }
+      await updateTask(id, {
+        version: task.version, creationId: task.creationId ?? null,
+        prerequisiteIds: [...(task.prerequisiteIds ?? []), prerequisite],
+        prerequisiteCreations: [{ id: prerequisite, creationId: parent.creationId ?? null }],
+      });
+    },
     reassign: async (id, agentId) => {
       const task = await taskRequests.read(id);
       await updateTask(id, { version: task.version, assignee: agentId ? 'agent:' + agentId : null });
@@ -191,7 +203,7 @@ function NerveBoard({
       await taskRequests.update(id, { version: task.version, feedback: [...(task.feedback ?? []), { at: Date.now(), by: 'operator', note }] });
       await refetch({ silent: true });
     },
-  }), [updateTask, refetch]);
+  }), [updateTask, refetch, rows]);
   const nothingMatches = ready && !loading && rows.length === 0 && filtered && !creating;
 
   return (

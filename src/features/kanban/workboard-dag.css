@@ -89,6 +89,25 @@
   .workboard-dag-node[data-dim] {
     border-inline-start-color: color-mix(in srgb, var(--dot) 40%, transparent);
   }
+  .workboard-dag-node[data-link-source] { border-color: var(--color-info); }
+  .workboard-dag-add {
+    position: absolute;
+    z-index: 2;
+    width: calc(20 * var(--u));
+    height: calc(20 * var(--u));
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-card);
+    color: var(--color-foreground);
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity var(--motion-touch) var(--motion-ease);
+  }
+  .workboard-dag-node:hover + .workboard-dag-add,
+  .workboard-dag-add:hover,
+  .workboard-dag-add:focus-visible { opacity: 1; }
   .workboard-dag-node[data-status='running'] { --dot: var(--color-info); }
   .workboard-dag-node[data-status='review'] { --dot: var(--color-purple); }
   .workboard-dag-node[data-status='blocked'] { --dot: var(--color-red); }
