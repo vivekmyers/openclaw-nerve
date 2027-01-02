@@ -178,15 +178,15 @@ describe('a card on the board', () => {
   it('shows what it waits for and when it is due, in red once that has passed', () => {
     draw({ task: makeTask({ unresolvedPrerequisiteCount: 1, dueAt: new Date(2026, 10, 27, 12).getTime() }) });
     expect(screen.getByText('waits for 1')).toBeInTheDocument();
-    expect(screen.getByText('27 Nov').closest('time')).not.toHaveClass('text-red-text');
+    expect(screen.getByText('Nov 27').closest('time')).not.toHaveClass('text-red-text');
     draw({ task: makeTask({ id: 'b', dueAt: new Date(2026, 10, 20, 12).getTime() }) });
-    expect(screen.getByText('20 Nov').closest('time')).toHaveClass('text-red-text');
+    expect(screen.getByText('Nov 20').closest('time')).toHaveClass('text-red-text');
   });
 
   it('is flat and dark when it is done, with the time, and without its text', () => {
     const { card } = draw({ task: makeTask({ status: 'done', completedAt: new Date(2026, 10, 23, 9, 42).getTime(), descriptionPreview: 'Text.' }) });
     expect(card).toHaveAttribute('data-rest');
-    expect(card).toHaveTextContent('today 09:42');
+    expect(card).toHaveTextContent('today 9:42 am');
     expect(card).not.toHaveTextContent('Text.');
   });
 
