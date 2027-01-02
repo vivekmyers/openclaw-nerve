@@ -46,3 +46,35 @@ it('accepts sessions.create startup refusal only without child or run identifier
   expect(candidates([{ ...task, run: failed }], 5)).toHaveLength(1);
   expect(candidates([{ ...task, run: { ...failed, childSessionKey: 'child' } }], 5)).toEqual([]);
 });
+
+it('fills the board up to its concurrency limit, oldest first', () => {
+  const a = { ...task, id: 'a', creationId: 'a', createdAt: 6 };
+  const b = { ...task, id: 'b', creationId: 'b', createdAt: 7 };
+  const c = { ...task, id: 'c', creationId: 'c', createdAt: 8 };
+  const d = { ...task, id: 'd', creationId: 'd', createdAt: 9 };
+  expect(candidates([a, b, c, d], 5, Date.now(), 2).map(t => t.id)).toEqual(['a', 'b']);
+});
+
+it('counts cards already in progress against the concurrency limit', () => {
+  const a = { ...task, id: 'a', creationId: 'a', createdAt: 6 };
+  const b = { ...task, id: 'b', creationId: 'b', createdAt: 7 };
+  const c = { ...task, id: 'c', creationId: 'c', createdAt: 8 };
+  const running = { ...a, status: 'in-progress' as const };
+  expect(candidates([running, b, c], 5, Date.now(), 2).map(t => t.id)).toEqual(['b']);
+  expect(candidates([running, { ...b, status: 'in-progress' as const }, c], 5, Date.now(), 2)).toEqual([]);
+});
+
+it('keeps single-run dispatch when the caller passes no concurrency limit', () => {
+  const a = { ...task, id: 'a', creationId: 'a', createdAt: 6 };
+  const b = { ...task, id: 'b', creationId: 'b', createdAt: 7 };
+  expect(candidates([a, b], 5).map(t => t.id)).toEqual(['a']);
+});
+
+it('starts every queued card in one dispatch pass', async () => {
+  const a = { ...task, id: 'a', creationId: 'a', createdAt: 6 };
+  const b = { ...task, id: 'b', creationId: 'b', createdAt: 7 };
+  const start = vi.fn(async (_t: KanbanTask) => {});
+  const tick = makeDispatchTick(async () => candidates([a, b], 5, Date.now(), 3), async () => true, start);
+  await tick();
+  expect(start.mock.calls.map(([t]) => (t as KanbanTask).id)).toEqual(['a', 'b']);
+});

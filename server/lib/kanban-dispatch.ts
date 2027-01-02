@@ -3,8 +3,16 @@ import type { KanbanTask } from './kanban-store.js';
 export const dispatcher = 'nerve:auto-dispatch';
 const hold = /\b(?:hold|held|blocked|paused?|waiting|stopped|manual|defer(?:red)?|backlog|no[- ]?auto(?:run)?|do not (?:start|run|execute|dispatch)|needs?[- ]approval|awaiting[- ]approval)\b/i;
 
-export function candidates(tasks: KanbanTask[], since: number, now = Date.now()) {
-  if (!(since > 0) || tasks.some(t => t.status === 'in-progress' || t.run?.status === 'running')) return [];
+/**
+ * Cards the auto-dispatcher may start now, oldest first, capped at the board's remaining
+ * concurrency slots. `maxConcurrentRuns` is the most cards that may sit in In Progress with a run
+ * going at once; the default of one keeps single-run dispatch for callers that pass no limit.
+ */
+export function candidates(tasks: KanbanTask[], since: number, now = Date.now(), maxConcurrentRuns = 1) {
+  if (!(since > 0)) return [];
+  const active = tasks.filter(t => t.status === 'in-progress' || t.run?.status === 'running').length;
+  const slots = Math.max(0, maxConcurrentRuns - active);
+  if (slots <= 0) return [];
   const done = new Set(tasks.filter(t => t.status === 'done').map(t => t.id));
   return tasks.filter(t => {
     if (t.status !== 'todo' || !t.creationId || !t.assignee?.startsWith('agent:')) return false;
@@ -21,21 +29,23 @@ export function candidates(tasks: KanbanTask[], since: number, now = Date.now())
     if (r.error === 'Spawn failed: sessions.create unavailable during gateway startup') return true;
     return r.error === 'Gateway connection closed before connect completed'
       && r.sessionKey === ['kanban-not-started', t.id, r.startedAt].join(':') && r.startedAt === r.endedAt;
-  }).sort((a,b) => a.createdAt - b.createdAt);
+  }).sort((a,b) => a.createdAt - b.createdAt).slice(0, slots);
 }
 
+/**
+ * One dispatch pass: starts every card the queue offers, in order, so a board with room for more
+ * than one run fills its free slots in a single tick. The queue is already capped to the board's
+ * remaining concurrency, and a pass is skipped while another is in flight.
+ */
 export function makeDispatchTick(list: () => Promise<KanbanTask[]>, ready: () => Promise<boolean>, start: (task: KanbanTask) => Promise<unknown>) {
   let busy = false;
-  let cursor = '';
   return async () => {
     if (busy) return;
     busy = true;
     try {
       const queue = await list();
       if (!queue.length || !await ready()) return;
-      const next = queue[(queue.findIndex(t => t.creationId === cursor) + 1) % queue.length];
-      cursor = next.creationId!;
-      await start(next);
+      for (const task of queue) await start(task);
     } finally {
       busy = false;
     }

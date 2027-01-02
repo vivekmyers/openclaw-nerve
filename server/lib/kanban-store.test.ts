@@ -622,6 +622,13 @@ describe('config', () => {
     expect(updated.defaults.status).toBe('todo');
   });
 
+  it('defaults the in-progress concurrency limit and accepts an override', async () => {
+    expect((await store.getConfig()).maxConcurrentRuns).toBe(3);
+    const updated = await store.updateConfig({ maxConcurrentRuns: 5 });
+    expect(updated.maxConcurrentRuns).toBe(5);
+    expect((await store.getConfig()).maxConcurrentRuns).toBe(5);
+  });
+
   it('updates defaults nested', async () => {
     const updated = await store.updateConfig({ defaults: { status: 'backlog', priority: 'high' } });
     expect(updated.defaults.status).toBe('backlog');
