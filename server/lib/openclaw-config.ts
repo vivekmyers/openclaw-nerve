@@ -13,6 +13,7 @@ interface OpenClawConfigShape {
   agents?: {
     defaults?: {
       workspace?: unknown;
+      maxConcurrent?: unknown;
     };
     /** The roster OpenClaw writes since 2026.9: an object keyed by agent id. */
     entries?: unknown;
@@ -128,6 +129,11 @@ export function getConfiguredAgentWorkspace(agentId: string): string | null {
   if (!match || typeof match.workspace !== 'string' || !match.workspace.trim()) return null;
 
   return expandAndResolvePath(match.workspace, configPath);
+}
+
+export function getOpenClawMaxConcurrent(): number {
+  const limit = loadOpenClawConfig().parsed?.agents?.defaults?.maxConcurrent;
+  return typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : 1;
 }
 
 export function getDefaultAgentWorkspaceRoot(): string | null {

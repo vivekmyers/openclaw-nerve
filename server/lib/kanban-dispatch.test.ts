@@ -1,6 +1,17 @@
-import { it, expect, vi } from 'vitest';
-import { candidates, makeDispatchTick, operatorApprovedIds } from './kanban-dispatch.js';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { admissionBlock, candidates, isDispatchHeld, makeDispatchTick, operatorApprovedIds } from './kanban-dispatch.js';
 import type { KanbanTask } from './kanban-store.js';
+import * as openclawConfig from './openclaw-config.js';
+
+beforeEach(() => {
+  vi.spyOn(openclawConfig, 'getOpenClawMaxConcurrent').mockReturnValue(3);
+  vi.stubEnv('NERVE_KANBAN_APPROVED', undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 const task: KanbanTask = { id: 'ok', creationId: 'one', status: 'todo', createdAt: 10, updatedAt: 10, createdBy: 'operator', assignee: 'agent:forge', title: 'Example', priority: 'normal', version: 1, labels: [], feedback: [], columnOrder: 0 };
 const failed = { sessionKey: 'k', startedAt: 10, status: 'error' as const, error: 'Spawn failed: sessions.create unavailable during gateway startup' };
@@ -79,7 +90,7 @@ it('starts every queued card in one dispatch pass', async () => {
   expect(start.mock.calls.map(([t]) => (t as KanbanTask).id)).toEqual(['a', 'b']);
 });
 
- it('does not mistake automatic assignment metadata for review feedback', () => {
+it('does not mistake automatic assignment metadata for review feedback', () => {
   const feedback = { at: 10, by: 'agent:nerve-triage', note: 'Nerve triage: auto-assigned via rule /./ — routing' };
   const routed = { ...task, feedback: [feedback] };
   expect(candidates([routed], 5)).toEqual([routed]);
@@ -90,10 +101,17 @@ it('starts every queued card in one dispatch pass', async () => {
 it('starts agent-proposed cards only after the operator approved the proposal', () => {
   const proposed = { ...task, id: 'prop', createdBy: 'agent:advocate' as const };
   expect(candidates([proposed], 5, 30000)).toEqual([]);
-  const approved = operatorApprovedIds([{ type: 'create', status: 'approved', resolvedBy: 'operator', resultTaskId: 'prop' }]);
+  const proposal = { type: 'create', status: 'approved', proposedBy: proposed.createdBy, resolvedBy: 'operator', resultTaskId: proposed.id } as const;
+  const approved = operatorApprovedIds([{ ...proposal, resultCreationId: proposed.creationId }], [proposed]);
   expect(candidates([proposed], 5, 30000, 1, approved)).toEqual([proposed]);
-  const autoPolicy = operatorApprovedIds([{ type: 'create', status: 'approved', resolvedBy: 'agent:advocate', resultTaskId: 'prop' }]);
+  const autoPolicy = operatorApprovedIds([{ ...proposal, resultCreationId: proposed.creationId, resolvedBy: proposed.createdBy }], [proposed]);
   expect(candidates([proposed], 5, 30000, 1, autoPolicy)).toEqual([]);
+  const replacement = { ...proposed, creationId: 'replacement', createdAt: proposed.createdAt + 1 };
+  const stale = operatorApprovedIds([{ ...proposal, resultCreationId: proposed.creationId }], [replacement]);
+  expect(candidates([replacement], 5, 30000, 1, stale)).toEqual([]);
+  const legacy = [{ ...proposal, resolvedAt: proposed.createdAt }];
+  expect(candidates([proposed], 5, 30000, 1, operatorApprovedIds(legacy, [proposed]))).toEqual([proposed]);
+  expect(candidates([replacement], 5, 30000, 1, operatorApprovedIds(legacy, [replacement]))).toEqual([]);
 });
 
 it('a planner split note does not block a card, but operator feedback still does', () => {
@@ -103,16 +121,121 @@ it('a planner split note does not block a card, but operator feedback still does
   expect(candidates([rejected], 5, 30000)).toEqual([]);
 });
 
-import { describe as d2, it as i2, expect as e2 } from 'vitest';
-d2('perAgentFreeRun', () => {
-  const now = 1_000_000_000;
-  const mk = (id: string, agent: string, status = 'todo', createdAt = now - 100000) => ({
-    id, status, assignee: agent, creationId: 'c' + id, createdBy: 'operator', createdAt, updatedAt: now - 100000,
-    labels: [], feedback: [], title: id, description: '',
-  }) as never;
-  i2('lets an idle agent start one card past the shared limit', () => {
-    const tasks = [mk('r1', 'agent:a', 'in-progress'), mk('t1', 'agent:a'), mk('t2', 'agent:b'), mk('t3', 'agent:b')];
-    e2(candidates(tasks, 1, now, 1, new Set(), false).map((t: { id: string }) => t.id)).toEqual([]);
-    e2(candidates(tasks, 1, now, 1, new Set(), true).map((t: { id: string }) => t.id)).toEqual(['t1', 't2']);
-  });
+const card = (id: string, assignee: KanbanTask['assignee'], createdAt = 10): KanbanTask => ({
+  ...task, id, creationId: id, assignee, createdAt,
+});
+
+it('prioritizes idle agents once each without granting a free slot', () => {
+  const running = { ...card('busy', 'agent:a'), status: 'in-progress' };
+  const a = card('a', 'agent:a', 6);
+  const b = card('b', 'agent:b', 7);
+  const b2 = card('b2', 'agent:b', 8);
+  const c = card('c', 'agent:c', 9);
+  const board = [running, c, b2, b, a];
+  expect(candidates(board, 5, 30000, 1, new Set(), true)).toEqual([]);
+  expect(candidates(board, 5, 30000, 2, new Set(), true)).toEqual([b]);
+  expect(candidates(board, 5, 30000, 10, new Set(), true)).toEqual([b, c]);
+  expect(candidates(board, 5, 30000, 10)).toEqual([a, b]);
+  expect(candidates([running, a, b, b2], 5, 30000, 3, new Set(), true)).toEqual([b, a]);
+});
+
+it('counts queued and running work once, even outside In Progress or without an agent', () => {
+  const run = { sessionKey: 'run', startedAt: 10, status: 'running', phase: 'queued' } as const;
+  const queued = { ...card('queued', 'agent:forge'), status: 'in-progress', run };
+  const other = { ...card('other', 'operator'), status: 'review', run: { ...run, sessionKey: 'other', phase: 'executing' as const } };
+  const unassigned = { ...card('unassigned', undefined), status: 'in-progress' };
+  const board = [task, queued, other];
+  expect(admissionBlock(board, task, 2)).toMatch(/limit/);
+  expect(admissionBlock(board, task, 10)).toBeUndefined();
+  expect(candidates(board, 5, 30000, 10)).toEqual([task]);
+  expect(admissionBlock([...board, unassigned], task, 10)).toMatch(/limit/);
+  expect(candidates([...board, unassigned], 5, 30000, 10, new Set(), true)).toEqual([]);
+});
+
+it('honors an updated gateway limit on final admission even after queuing', () => {
+  const busy = { ...card('busy', 'agent:b'), status: 'in-progress' };
+  const board = [task, busy];
+  expect(candidates(board, 5, 30000, 8)).toEqual([task]);
+  vi.mocked(openclawConfig.getOpenClawMaxConcurrent).mockReturnValue(1);
+  expect(admissionBlock(board, task, 8)).toMatch(/limit/);
+  expect(candidates(board, 5, 30000, 8, new Set(), true)).toEqual([]);
+});
+
+it('recognizes sweep and linked planner metadata only after prerequisites finish', () => {
+  const sweep = { by: 'agent:nerve-triage', at: 11, note: 'Nerve triage: auto-assigned via sweep — routing. Clear the assignee to undo.' } as const;
+  const plan = { by: 'agent:nerve-planner', at: 12, note: 'Linked prerequisites: #prep. Split into 2 subtasks in series: #a → #b; this card runs last.' } as const;
+  const pending = { ...task, feedback: [sweep, plan], prerequisiteIds: ['prep', 'b'] };
+  const prep = { ...card('prep', 'agent:a'), status: 'done' };
+  const b = { ...card('b', 'agent:b'), status: 'review' };
+  for (const board of [[pending, prep], [pending, prep, b]]) {
+    expect(candidates(board, 5, 30000)).toEqual([]);
+    expect(admissionBlock(board, pending, 2)).toMatch(/prerequisites/);
+  }
+  const ready = [pending, prep, { ...b, status: 'done' }];
+  expect(admissionBlock(ready, pending, 2)).toBeUndefined();
+  expect(candidates(ready, 5, 30000)).toEqual([pending]);
+  expect(candidates([{ ...pending, createdBy: 'agent:a' }, prep, { ...b, status: 'done' }], 5, 30000)).toEqual([]);
+  expect(candidates([{ ...task, feedback: [{ ...plan, note: 'Rejected: missing evidence' }] }], 5, 30000)).toEqual([]);
+  expect(candidates([{ ...task, feedback: [{ ...sweep, by: 'operator' }] }], 5, 30000)).toEqual([]);
+});
+
+it.each<Partial<KanbanTask>>([
+  { labels: ['on_hold'] }, { labels: ['no-auto-run'] }, { labels: ['manual'] }, { labels: ['blocked'] },
+  { title: '[STOP] Integration' }, { title: 'Hold until tomorrow' }, { description: 'Needs approval' },
+  { description: 'Do not dispatch this task' }, { feedback: [{ by: 'operator', at: 10, note: 'Please stop.' }] },
+])('respects explicit holds on every launch: %o', (patch) => {
+  const held = { ...task, ...patch };
+  expect(admissionBlock([held], held, 3)).toMatch(/hold/);
+  expect(candidates([held], 5, 30000, 3, new Set(), true)).toEqual([]);
+});
+
+it.each(['blocked tasks showing start button', 'stop showing wrong icons', 'Fix waiting labels', 'Update manual dispatch'])('does not mistake a task topic for a hold: %s', title => {
+  const runnable = { ...task, title };
+  expect(admissionBlock([runnable], runnable, 3)).toBeUndefined();
+  expect(candidates([runnable], 5, 30000)).toEqual([runnable]);
+});
+
+it.each<Partial<KanbanTask>>([
+  { outcome: { kind: 'failure', reason: 'interrupted', at: 10 } },
+  { outcome: { kind: 'partial', reason: 'legacy retry', at: 10, action: 'reassigned', attempt: 1 } },
+  { outcomeHistory: [{ kind: 'success', at: 10 }] },
+  { delivery: { method: 'operator', verifiedAt: 10, withoutCorrection: true } },
+  { completedAt: 10 }, { reviewAt: 10 }, { result: '' },
+  { feedback: [{ at: 10, by: 'agent:nerve-outcome', note: 'Outcome check: the previous run finished without a result summary.' }] },
+])('never treats an old attempt missing its run link as fresh work: %o', patch => {
+  const old = { ...task, ...patch, labels: ['auto-run'] };
+  expect(candidates([old], 5, 30000, 3, new Set(), true)).toEqual([]);
+});
+
+it('reserves a clean aborted run for an explicit manual restart', () => {
+  const aborted = { ...task, run: { sessionKey: 'old', status: 'aborted' as const, startedAt: 1, endedAt: 2 } };
+  expect(isDispatchHeld(aborted)).toBe(true);
+  expect(candidates([aborted], 5, 30000)).toEqual([]);
+  expect(admissionBlock([aborted], aborted, 1)).toBeUndefined();
+});
+
+it('continues a tick past a refused start without retrying it in the same pass', async () => {
+  const other = card('other', 'agent:b');
+  const start = vi.fn<(task: KanbanTask) => Promise<unknown>>().mockRejectedValueOnce(new Error('start refused')).mockResolvedValueOnce(other);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const tick = makeDispatchTick(async () => [task, other], async () => true, start);
+  await tick();
+  expect(start.mock.calls).toEqual([[task], [other]]);
+});
+
+it('holds a likely duplicate of an open or same-tick card instead of starting both', async () => {
+  const { duplicateOf } = await import('./kanban-dispatch.js');
+  const a = { ...task, id: 'no-result-text-on-completed-ca', creationId: 'a', title: 'no result text on completed cards', createdAt: 10 };
+  const b = { ...task, id: 'needs-result-text', creationId: 'b', title: 'needs result text..', createdAt: 11 };
+  const other = { ...task, id: 'other', creationId: 'c', title: 'Rotate gateway logs nightly', createdAt: 12 };
+  expect(candidates([a, b, other], 5, Date.now(), 3).map(t => t.id)).toEqual([a.id, other.id]);
+  expect(candidates([{ ...a, status: 'in-progress' }, b], 5, Date.now(), 3)).toEqual([]);
+  expect(candidates([{ ...a, status: 'review' }, b], 5, Date.now(), 3)).toEqual([]);
+  expect(duplicateOf(b, [{ ...a, status: 'done', completedAt: 0, updatedAt: 0 }], 10 ** 9)).toBeUndefined();
+  expect(candidates([a, { ...b, labels: ['not-duplicate'] }], 5, Date.now(), 3)).toHaveLength(2);
+  const parent = { ...task, id: 'p', creationId: 'p', status: 'review' as const, title: 'Hindsight memory storage and recall', feedback: [{ by: 'agent:nerve-planner', at: 1, note: 'Split into 2 subtasks in series: #s1 → #s2' }] };
+  const s1 = { ...task, id: 's1', creationId: 's1', status: 'review' as const, title: 'Verify Hindsight memory storage' };
+  const s2 = { ...task, id: 's2', creationId: 's2', title: 'Verify Hindsight memory recall' };
+  expect(candidates([parent, s1, s2], 5, Date.now(), 3)).toEqual([s2]);
+  expect(candidates([{ ...task, title: 'Fix flaky login test' }, { ...task, id: 'x', creationId: 'x', title: 'Fix slow export endpoint' }], 5, Date.now(), 3)).toHaveLength(2);
 });
