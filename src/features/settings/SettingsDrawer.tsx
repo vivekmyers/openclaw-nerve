@@ -4,6 +4,8 @@ import { ConnectionSettings } from './ConnectionSettings';
 import { AudioSettings } from './AudioSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { SettingsPart } from './parts';
+import { BoardRunSettings } from './BoardRunSettings';
+import { AgentGuidanceSettings } from './AgentGuidanceSettings';
 import { InstallAppRow } from '@/pwa/InstallAppRow';
 import { NotificationsSettings } from '@/push/NotificationsRow';
 import { HostTab } from '@/features/system/HostTab';
@@ -324,10 +326,14 @@ export function SettingsDrawer({
             {currentCategory === 'appearance' && <AppearanceSettings tell={toast.show} />}
 
             {currentCategory === 'app' && (
-              <SettingsPart name="On this device">
-                <NotificationsSettings />
-                <InstallAppRow />
-              </SettingsPart>
+              <>
+                <SettingsPart name="On this device">
+                  <NotificationsSettings />
+                  <InstallAppRow />
+                </SettingsPart>
+                <BoardRunSettings />
+                <AgentGuidanceSettings />
+              </>
             )}
 
             {currentCategory === 'host' && <HostTab />}
