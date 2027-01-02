@@ -1,6 +1,8 @@
 /** Tests for kanban auto-triage: wrapper stripping, rule matching, duplicates, sweep planning. */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { getConfiguredAgentWorkspace } from './openclaw-config.js';
 import {
+  TRIAGE_ACTOR,
   TRIAGE_LABEL,
   createTriageOf,
   duplicateLabel,
@@ -10,13 +12,14 @@ import {
   matchRule,
   normalizeTitle,
   planSweep,
+  rerouteSteward,
   stripWrappers,
   triageConfigOf,
   triageTask,
   type KanbanTriageConfig,
   type TriageRule,
 } from './kanban-triage.js';
-import type { KanbanTask, TaskActor } from './kanban-store.js';
+import type { KanbanBoardConfig, KanbanTask, TaskActor } from './kanban-store.js';
 
 let seq = 0;
 
@@ -44,6 +47,102 @@ const rules: TriageRule[] = [
   { pattern: '\\b(calendar|schedule)\\b', assignee: 'agent:chronos' },
   { pattern: 'fix failing ci', assignee: 'agent:forge' },
 ];
+
+vi.mock('./openclaw-config.js', () => ({ getConfiguredAgentWorkspace: vi.fn(() => null) }));
+
+const steward: TriageRule = { pattern: '.', assignee: 'agent:board-steward' };
+const specialistRules: TriageRule[] = [
+  steward,
+  { pattern: 'code review', assignee: 'agent:forge' },
+  { pattern: 'favicon', assignee: 'agent:designer' },
+  { pattern: 'scripts', assignee: 'agent:automator' },
+  { pattern: 'security', assignee: 'agent:aegis' },
+  { pattern: 'ablation', assignee: 'agent:autoresearch' },
+];
+const board: KanbanBoardConfig = {
+  defaults: { priority: 'normal', status: 'todo' },
+  columns: [],
+  proposalPolicy: 'confirm',
+  triage: { rules: specialistRules },
+};
+
+describe('Board Steward fallback', () => {
+  it.each([
+    ['Fix the API endpoint', 'agent:forge'],
+    ['Repair sidebar UI', 'agent:designer'],
+    ['Fix cron infrastructure', 'agent:automator'],
+    ['Restore OAuth login', 'agent:aegis'],
+    ['Compare research citations', 'agent:autoresearch'],
+    ['Coordinate API and UI changes', steward.assignee],
+    ['Resolve the open question', steward.assignee],
+  ])('routes %s consistently', (title, owner) => {
+    const card = task({ title });
+    expect(createTriageOf(card, board)?.assignee).toBe(owner);
+    expect(triageTask(card, [card], { rules: specialistRules }).assignee).toBe(owner);
+    expect(planSweep([card], { rules: specialistRules }).assignments[0].to).toBe(owner);
+  });
+
+  it('uses bounded context only when the title has no domain', () => {
+    const card = task({ title: 'Resolve regression', description: 'The backend API is failing' });
+    expect(createTriageOf(card, board)?.assignee).toBe('agent:forge');
+    expect(planSweep([card], { rules: specialistRules }).assignments[0].to).toBe('agent:forge');
+    expect(createTriageOf({ ...card, title: 'Check the UI' }, board)?.assignee).toBe('agent:designer');
+    expect(createTriageOf({ ...card, description: `${'x'.repeat(500)} API` }, board)?.assignee).toBe(steward.assignee);
+    expect(createTriageOf(task({ labels: ['infra'] }), board)?.assignee).toBe('agent:automator');
+  });
+
+  it('requires a configured owner and preserves explicit rules, guards and assignments', () => {
+    const card = task({ title: 'Fix API' });
+    expect(matchRule([steward], card.title)).toBe(steward);
+    vi.mocked(getConfiguredAgentWorkspace).mockReturnValueOnce('/workspace/forge');
+    expect(matchRule([steward], card.title)?.assignee).toBe('agent:forge');
+    expect(matchRule([...specialistRules, { pattern: 'API', assignee: 'operator' }], card.title)?.assignee).toBe('operator');
+    expect(matchRule([{ pattern: '.', assignee: 'agent:ledger' }, ...specialistRules], card.title)?.assignee).toBe('agent:ledger');
+    expect(matchRule([steward, { pattern: 'API', not: ['Fix'], assignee: 'agent:forge' }], card.title)).toBe(steward);
+    expect(createTriageOf({ ...card, assignee: 'operator' }, board)).toBeUndefined();
+  });
+});
+
+describe('historical Board Steward rerouting', () => {
+  function automatic(overrides: Partial<KanbanTask> = {}): KanbanTask {
+    return task({
+      title: 'Fix API endpoint', creationId: 'original', version: 2,
+      assignee: steward.assignee, labels: [TRIAGE_LABEL],
+      feedback: [{ at: 10, by: TRIAGE_ACTOR, note: 'Nerve triage: auto-assigned via rule /./ — Unclassified. Clear the assignee to undo.' }],
+      ...overrides,
+    });
+  }
+
+  it('requires operator authorship or explicit approval of the original proposal', () => {
+    const direct = automatic();
+    expect(rerouteSteward(direct, [direct], board)).toBe('agent:forge');
+    const proposed = automatic({ createdBy: 'agent:bench', version: 1 });
+    expect(rerouteSteward(proposed, [proposed], board)).toBeUndefined();
+    expect(rerouteSteward(proposed, [proposed], board, new Set([proposed.id]))).toBe('agent:forge');
+    expect(rerouteSteward({ ...proposed, version: 2 }, [proposed], board, new Set([proposed.id]))).toBeUndefined();
+  });
+
+  it('respects new explicit ownership rules and disabled triage', () => {
+    const card = automatic();
+    const override: TriageRule = { pattern: 'endpoint', assignee: 'agent:ledger' };
+    expect(rerouteSteward(card, [card], { ...board, triage: { rules: [steward, override] } })).toBe('agent:ledger');
+    expect(rerouteSteward(card, [card], { ...board, triage: { ...board.triage, autoAssignOnCreate: false } })).toBeUndefined();
+  });
+
+  it('leaves edits, runs, rejected, held, sensitive and explicitly assigned cards alone', () => {
+    const protectedChanges: Partial<KanbanTask>[] = [
+      { version: 3 }, { labels: [] }, { feedback: [] }, { status: 'backlog' }, { assignee: 'agent:designer' },
+      { run: { status: 'error', startedAt: 10, sessionKey: 'old' } },
+      { feedback: [...automatic().feedback, { at: 20, by: 'operator', note: 'Rejected' }] },
+      { feedback: [{ at: 10, by: TRIAGE_ACTOR, note: 'Nerve triage: auto-assigned via rule /API/. Clear the assignee to undo.' }] },
+      { labels: [TRIAGE_LABEL, 'hold'] }, { description: 'Rotate private credentials' }, { prerequisiteIds: ['missing'] },
+    ];
+    for (const change of protectedChanges) {
+      const card = automatic(change);
+      expect(rerouteSteward(card, [card], board)).toBeUndefined();
+    }
+  });
+});
 
 describe('stripWrappers', () => {
   it('removes CI-failure and chronic-cron pipeline prefixes', () => {

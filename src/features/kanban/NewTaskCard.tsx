@@ -15,6 +15,11 @@ import './board.css';
 
 const LONGEST_TITLE = 500;
 
+/** The route model's pick is only preselected at or above this confidence; a coin-flip preset misleads more than it helps. */
+export const ROUTE_PRESELECT_CONFIDENCE = 0.5;
+/** Confidence assumed when the server names an agent but sends none (an older server). */
+const ROUTE_CONFIDENCE_DEFAULT = 1;
+
 interface Draft {
   title: string;
   /** An assignee as a task keeps it, or nothing for nobody. */
@@ -58,9 +63,28 @@ export function NewTaskCard({ agents, onAdd, onClose }: NewTaskCardProps) {
   const [showAllAgents, setShowAllAgents] = useState(false);
   // The server's role-based pick for the current words; the local guess stands in until it comes
   const [routed, setRouted] = useState<(RouteAnswer & { title: string }) | null>(null);
-  const routedAgent = routed?.title === draft.title && routed.agentId ? holders.find((a) => a.id === routed.agentId) : undefined;
+  const routedCurrent = routed?.title === draft.title ? routed : undefined;
+  const routedAgent = routedCurrent?.agentId ? holders.find((a) => a.id === routedCurrent.agentId) : undefined;
+  // The model's runner-up ("top two"), kept only when it is a real holder other than the pick.
+  const routedAlternates = (routedCurrent?.alternatives ?? [])
+    .map((alt) => holders.find((a) => a.id === alt.agentId))
+    .filter((a): a is KnownAgent => !!a && a.id !== routedAgent?.id);
+  // What to say on hover for the pick and its runner-up, from the router's own reasons.
+  const routedNotes = new Map<string, string>();
+  if (routedCurrent?.reason && routedAgent) routedNotes.set(routedAgent.id, `Fits the role: ${routedCurrent.reason}`);
+  for (const alt of routedCurrent?.alternatives ?? []) {
+    const holder = holders.find((a) => a.id === alt.agentId);
+    if (holder && alt.reason) routedNotes.set(holder.id, `Also fits: ${alt.reason}`);
+  }
+  const suggestedLabel = routedCurrent && routedCurrent.confidence !== undefined ? `Suggested ${Math.round(routedCurrent.confidence * 100)}%` : 'Suggested';
   const local = recommendedAgents(holders, draft.title, draft.who);
-  const suggestions = routedAgent ? [routedAgent, ...local.filter((a) => a.id !== routedAgent.id)].slice(0, Math.max(3, local.length)) : local;
+  // The pick and its alternative lead the local guesses, so the model's top two are always visible.
+  const suggestions = ((): KnownAgent[] => {
+    const ordered = [...(routedAgent ? [routedAgent] : []), ...routedAlternates, ...local];
+    const seen = new Set<string>();
+    const unique = ordered.filter((a) => !seen.has(a.id) && (seen.add(a.id), true));
+    return routedAgent || routedAlternates.length ? unique.slice(0, Math.max(3, local.length)) : local;
+  })();
   const shownAgents = showAllAgents ? holders : suggestions;
   const [adding, setAdding] = useState(false);
   const [failed, setFailed] = useState('');
@@ -82,20 +106,24 @@ export function NewTaskCard({ agents, onAdd, onClose }: NewTaskCardProps) {
     if (!title || draft.picked || !holderIds) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      void fetchRoute(title, holderIds.split(','), abort.signal).then((answer) => {
+      const attachments = images.map((file) => ({ name: file.name, mime: file.type }));
+      void fetchRoute(title, holderIds.split(','), { attachments, signal: abort.signal }).then((answer) => {
         if (!answer || abort.signal.aborted) return;
         setRouted({ ...answer, title: draft.title });
         if (!answer.agentId) return;
+        const sure = (answer.confidence ?? ROUTE_CONFIDENCE_DEFAULT) >= ROUTE_PRESELECT_CONFIDENCE;
         setDraft((now) => {
           if (now.picked || now.title !== draft.title) return now;
-          const next = { ...now, who: assigneeValue(answer.agentId!) };
+          // Below the threshold the pick is shown but not assigned; the assignee stays empty.
+          const next = { ...now, who: sure ? assigneeValue(answer.agentId!) : '' };
+          if (next.who === now.who) return now;
           kept = next;
           return next;
         });
       });
     }, 500);
     return () => { clearTimeout(timer); abort.abort(); };
-  }, [draft.title, draft.picked, holderIds]);
+  }, [draft.title, draft.picked, holderIds, images]);
 
   const change = (next: Partial<Draft>) => {
     const changed = { ...draft, ...next };
@@ -193,10 +221,10 @@ export function NewTaskCard({ agents, onAdd, onClose }: NewTaskCardProps) {
       {failed && <p id="new-task-failed" role="alert" className="type-small text-red-text">{failed}</p>}
       <div className="new-task-bar">
         <div role="group" aria-label="Who does it" className="flex flex-wrap gap-[0.2667rem]">
-          <span className="type-small text-muted-foreground self-center">{showAllAgents ? 'All agents' : draft.title.trim() ? 'Suggested' : 'Assign to'}</span>
+          <span className="type-small text-muted-foreground self-center">{showAllAgents ? 'All agents' : draft.title.trim() ? suggestedLabel : 'Assign to'}</span>
           {shownAgents.map((agent) => {
             const value = assigneeValue(agent.id);
-            return <ChipButton key={agent.id} picked={draft.who === value} title={agent.id === routedAgent?.id && routed?.reason ? `Fits the role: ${routed.reason}` : undefined} onClick={() => change({ who: draft.who === value ? '' : value })}><AgentKey name={agent.name} letters={agent.letters} agentId={agent.id} size={22} decorative />{agent.name}</ChipButton>;
+            return <ChipButton key={agent.id} picked={draft.who === value} title={routedNotes.get(agent.id)} onClick={() => change({ who: draft.who === value ? '' : value })}><AgentKey name={agent.name} letters={agent.letters} agentId={agent.id} size={22} decorative />{agent.name}</ChipButton>;
           })}
           {holders.length > suggestions.length && <KeyWordButton picked={showAllAgents} aria-expanded={showAllAgents} onClick={() => setShowAllAgents(!showAllAgents)}>{showAllAgents ? 'Fewer agents' : 'All agents'}</KeyWordButton>}
           <KeyWordButton picked={draft.who === 'operator'} onClick={() => change({ who: draft.who === 'operator' ? '' : 'operator' })}>You</KeyWordButton>

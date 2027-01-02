@@ -6,15 +6,18 @@
  * `triage` block. With no rules the assignment pass is a no-op, so enabling
  * the block never surprises an operator who only wanted duplicate labels.
  *
- * Rules are ordered; the first match wins. A rule is skipped when any of its
+ * Explicit rules are ordered; a dot rule for Board Steward is a fallback.
+ * A rule is skipped when any of its
  * `not` guard patterns matches, which keeps polysemous words ("receipt" in a
  * delivery context, "cluster" in an admission cluster) from routing cards to
  * billing or compute owners. Wrapper prefixes written by task pipelines
  * ("Fix failing CI on repo#123: ...") are stripped before matching so the
  * inner topic, not the pipeline, decides the owner.
  */
-import type { KanbanTask, TaskActor } from './kanban-store.js';
+import type { KanbanBoardConfig, KanbanTask, TaskActor } from './kanban-store.js';
 import { canonicalizeKanbanAssignee } from './kanban-assignee.js';
+import { isDispatchHeld } from './kanban-dispatch.js';
+import { getConfiguredAgentWorkspace } from './openclaw-config.js';
 
 export interface TriageRule {
   /** Case-insensitive regex source tested against the wrapper-stripped title. */
@@ -321,7 +324,7 @@ export function compilePattern(source: string): RegExp | undefined {
 function ruleMatches(rule: TriageRule, text: string): boolean {
   const pattern = compilePattern(rule.pattern);
   if (!pattern || !pattern.test(text)) return false;
-  for (const guard of rule.not ?? []) {
+  for (const guard of Array.isArray(rule.not) ? rule.not : []) {
     const re = compilePattern(guard);
     if (re && re.test(text)) return false;
   }
@@ -341,10 +344,84 @@ export function rulesOf(value: unknown): TriageRule[] {
   });
 }
 
-/** First matching rule for a title, or undefined. */
-export function matchRule(rules: readonly TriageRule[], text: string): TriageRule | undefined {
+const STEWARD = 'agent:board-steward';
+const SPECIALISTS: ReadonlyArray<[TaskActor, RegExp]> = [
+  ['agent:aegis', /\b(?:auth(?:entication|orization)?|oauth2?|sso|login|sign[- ]?in|access control|permissions?|credentials?)\b/i],
+  ['agent:autoresearch', /\b(?:research|papers?|arxiv|literature review|experiments?|manuscripts?|citations?|ablation)\b/i],
+  ['agent:automator', /\b(?:infra(?:structure)?|launchd|launchagents?|cron|daemon|docker|kubernetes|systemd|shell script|ci\/cd)\b/i],
+  ['agent:tether', /\b(?:gateway|reconnect|pairing|connectivity|websocket)\b/i],
+  ['agent:designer', /\b(?:ui|ux|front[- ]?end|layout|css|sidebar|dashboard|styling|accessibility)\b/i],
+  ['agent:forge', /\b(?:apis?|endpoints?|back[- ]?end|typescript|refactor|unit tests?|codebase|pull request)\b/i],
+];
+
+type RoutingContext = Pick<KanbanTask, 'description' | 'labels'>;
+
+function specialistFor(text: string, context?: RoutingContext): TaskActor | undefined {
+  let owner: TaskActor | undefined;
+  for (const [candidate, domain] of SPECIALISTS) {
+    if (!domain.test(text)) continue;
+    if (owner) return undefined;
+    owner = candidate;
+  }
+  if (owner || !context) return owner;
+  const description = context.description?.slice(0, MAX_MATCH_TEXT) ?? '';
+  const labels = context.labels.slice(0, 8).map(label => label.slice(0, 64)).join(' ');
+  return specialistFor(`${labels} ${description}`);
+}
+
+/** Explicit title rules win; only a matching Board Steward catch-all enables specialist inference. */
+export function matchRule(rules: readonly TriageRule[], text: string, context?: RoutingContext): TriageRule | undefined {
   const inner = stripWrappers(text).slice(0, MAX_MATCH_TEXT);
-  return rulesOf(rules).find((rule) => ruleMatches(rule, inner));
+  const valid = rulesOf(rules);
+  let fallback: TriageRule | undefined;
+  for (const rule of valid) {
+    if (!ruleMatches(rule, inner)) continue;
+    if (rule.pattern !== '.' || rule.assignee !== STEWARD) return rule;
+    fallback ??= rule;
+  }
+  if (!fallback) return undefined;
+  const owner = specialistFor(inner, context);
+  if (!owner) return fallback;
+  let configured = false;
+  for (const rule of valid) {
+    if (rule.assignee !== owner) continue;
+    const pattern = compilePattern(rule.pattern);
+    if (!pattern) continue;
+    if (pattern.test(inner) || (Array.isArray(rule.not) && rule.not.some(guard => compilePattern(guard)?.test(inner)))) return fallback;
+    configured = true;
+  }
+  if (!configured && !getConfiguredAgentWorkspace(owner.slice('agent:'.length))) return fallback;
+  return { pattern: '.', assignee: owner, why: `Domain match for ${owner}` };
+}
+
+const SENSITIVE_WORK = /\b(?:sensitive|private|confidential|auth(?:entication|orization)?|oauth2?|sso|login|sign[- ]?in|credentials?|secrets?|passwords?|tokens?|api[- ]?keys?|permissions?|security|payments?|purchases?|billing|finance|wallet|send|post|publish|deploy|production|delete|remove|wipe|migrate|disk|storage|external|unapproved|approval|rejected)\b/i;
+
+/** A historical reassignment needs the original automatic write, not merely its label. */
+export function rerouteSteward(
+  task: KanbanTask,
+  tasks: KanbanTask[],
+  config: KanbanBoardConfig,
+  operatorApproved?: ReadonlySet<string>,
+): TaskActor | undefined {
+  if (task.status !== 'todo' || task.assignee !== STEWARD || !task.creationId ||
+    !task.labels.includes(TRIAGE_LABEL) || !config.triage || config.triage.autoAssignOnCreate === false) return undefined;
+  if (task.createdBy !== 'operator' && !operatorApproved?.has(task.id)) return undefined;
+  if (task.version !== 1 && !(task.version === 2 && task.createdBy === 'operator')) return undefined;
+  const [entry] = task.feedback;
+  if (task.feedback.length !== 1 || entry.by !== TRIAGE_ACTOR || entry.result !== undefined ||
+    !/^Nerve triage: auto-assigned via rule \/\.\/(?: — .+)?\. Clear the assignee to undo\.$/.test(entry.note)) return undefined;
+  if (task.run || task.outcome || task.outcomeHistory?.length || task.result !== undefined ||
+    task.resultAt !== undefined || task.sourceSessionKey || task.reviewAt || task.completedAt || task.delivery ||
+    task.attachments?.length || isDispatchHeld(task)) return undefined;
+  if ([task.title, task.description, ...task.labels].some(value => value && SENSITIVE_WORK.test(value.replaceAll('_', ' ')))) return undefined;
+  if (task.labels.some(label => label.startsWith(DUPLICATE_LABEL_PREFIX))) return undefined;
+  if (task.prerequisiteIds?.some(id => !tasks.some(other => other.id === id && other.status === 'done'))) return undefined;
+  const rules = loadTriageRules(config);
+  const inner = stripWrappers(task.title).slice(0, MAX_MATCH_TEXT);
+  if (!rules.some(rule => rule.pattern === '.' && rule.assignee === STEWARD && ruleMatches(rule, inner))) return undefined;
+  const owner = matchRule(rules, task.title, task)?.assignee;
+  if (!owner || owner === STEWARD || owner === 'operator' || findDuplicateOf(task, tasks)) return undefined;
+  return owner;
 }
 
 export function isTriageable(task: KanbanTask): boolean {
@@ -418,7 +495,7 @@ export function findDuplicateOf(task: KanbanTask, all: readonly KanbanTask[]): {
 export function triageTask(task: KanbanTask, all: readonly KanbanTask[], config: KanbanTriageConfig): TriageDecision {
   const decision: TriageDecision = {};
   if (!task.assignee && !isAssignmentDismissed(task) && isTriageable(task) && task.run?.status !== 'running') {
-    const rule = matchRule(rulesOf(config.rules), task.title);
+    const rule = matchRule(config.rules ?? [], task.title, task);
     if (rule) {
       decision.assignee = rule.assignee;
       decision.rule = rule;
@@ -468,7 +545,7 @@ export function planSweep(tasks: readonly KanbanTask[], config: KanbanTriageConf
     }
     let assignedThisSweep = false;
     if (!task.assignee && !isAssignmentDismissed(task) && isTriageable(task)) {
-      const rule = matchRule(rulesOf(config.rules), task.title);
+      const rule = matchRule(config.rules ?? [], task.title, task);
       // Never plan a write the 50-label schema cap will always reject: a full
       // card must not consume a sweep slot and starve the cards behind it.
       const hasRoom = task.labels.length < MAX_LABELS;
@@ -560,7 +637,7 @@ export function createTriageOf(task: KanbanTask, config: unknown): CreateTriage 
   const triage = triageConfigOf(config);
   if (!triage || triage.autoAssignOnCreate === false) return undefined;
   if (task.assignee || isAssignmentDismissed(task) || task.run?.status === 'running' || !isTriageable(task)) return undefined;
-  const rule = matchRule(loadTriageRules(config), task.title);
+  const rule = matchRule(loadTriageRules(config), task.title, task);
   if (!rule) return undefined;
   // Keep the card editable: the update schema caps labels at 50, so never
   // append the marker past the limit (skip the change instead).

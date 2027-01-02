@@ -19,6 +19,23 @@ function update(id: string, payload: Record<string, unknown>): KanbanProposal {
 const slug = 'fix-login-redirect';
 
 describe('ProposalInbox update proposals', () => {
+  it('explains a possible duplicate without deciding for the reviewer', () => {
+    render(
+      <ProposalInbox
+        proposals={[{
+          ...update('p-1', { id: slug, status: 'done' }),
+          triage: { kind: 'duplicate', reason: 'The task is already done.' },
+        }]}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Possible duplicate: The task is already done.');
+    expect(screen.getByRole('button', { name: 'Approve proposal' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reject proposal' })).toBeEnabled();
+  });
+
   it('names the task by its title and lists each field with its new value', () => {
     render(
       <ProposalInbox

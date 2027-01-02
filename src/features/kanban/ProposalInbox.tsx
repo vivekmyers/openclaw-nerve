@@ -53,6 +53,8 @@ function ProposalWords({ proposal, taskTitles }: { proposal: KanbanProposal; tas
   );
 }
 
+const triageLabels = { duplicate: 'Possible duplicate', decision: 'Decision needed', ready: 'Ready for review' };
+
 function ProposalRow({ proposal, highlighted, taskTitles, onApprove, onReject }: {
   proposal: KanbanProposal;
   highlighted: boolean;
@@ -88,6 +90,11 @@ function ProposalRow({ proposal, highlighted, taskTitles, onApprove, onReject }:
     <li ref={row} data-stands={`proposal ${proposal.id}`} className="proposal" data-highlighted={highlighted ? 'true' : undefined}>
       <div className="min-w-0">
         <ProposalWords proposal={proposal} taskTitles={taskTitles} />
+        {proposal.triage && (
+          <p className="type-small [overflow-wrap:anywhere]">
+            <span className="text-heading">{triageLabels[proposal.triage.kind]}:</span> {proposal.triage.reason}
+          </p>
+        )}
         {error && <p role="alert" className="type-small text-red-text [overflow-wrap:anywhere]">{error}</p>}
       </div>
       <div className="flex gap-[0.5333rem]">
