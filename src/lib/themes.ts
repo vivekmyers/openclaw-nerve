@@ -23,7 +23,8 @@ import { loadPalettes, luminance, tone, type LocalPalette } from './themeLibrary
 type BaseTheme = 'nerve-dark' | 'nerve-light' | 'workbench-night' | 'workbench-paper';
 type Palette =
   | 'nord' | 'dracula' | 'catppuccin-mocha' | 'tokyo-night' | 'github-light' | 'solarized-light'
-  | 'ayu-dark' | 'ayu-mirage' | 'ayu-light' | 'aura' | 'gruvbox-dark' | 'gruvbox-light' | 'rose-pine' | 'one-dark';
+  | 'ayu-dark' | 'ayu-mirage' | 'ayu-light' | 'aura' | 'gruvbox-dark' | 'gruvbox-light' | 'rose-pine' | 'one-dark'
+  | 'openclaw' | 'openclaw-light';
 type BuiltinTheme = BaseTheme | `palette-${Palette}`;
 export type ThemeName = BuiltinTheme | LocalPalette['name'];
 
@@ -75,6 +76,8 @@ export function resolveThemeName(saved: string | null | undefined, storage?: Pic
  * to the default.
  */
 export function loadStoredTheme(storage?: Pick<Storage, 'getItem' | 'setItem'>): ThemeName {
+  const embedded = embedThemeName();
+  if (embedded) return embedded;
   let saved: string | null = null;
   try {
     storage ??= localStorage;
@@ -93,6 +96,30 @@ export function loadStoredTheme(storage?: Pick<Storage, 'getItem' | 'setItem'>):
     // Storage refused the write; the theme still applies for this visit
   }
   return theme;
+}
+
+/** sessionStorage key for a host-chosen theme (the OpenClaw plugin passes ?theme= on the frame URL). */
+export const EMBED_THEME_SESSION_KEY = 'nerve:embed-theme';
+
+/**
+ * A theme picked by an embedding host for this tab only, from ?theme= or from an
+ * earlier load in the same tab. It never touches the operator's stored theme, so
+ * the OpenClaw sidebar can match the Control UI while standalone Nerve keeps its own.
+ */
+export function embedThemeName(search?: string, session?: Pick<Storage, 'getItem' | 'setItem'>): ThemeName | null {
+  try {
+    search ??= typeof location === 'undefined' ? '' : location.search;
+    session ??= sessionStorage;
+    const asked = new URLSearchParams(search).get('theme');
+    if (asked && Object.hasOwn(themes, asked)) {
+      session.setItem(EMBED_THEME_SESSION_KEY, asked);
+      return asked as BuiltinTheme;
+    }
+    const kept = session.getItem(EMBED_THEME_SESSION_KEY);
+    return kept && Object.hasOwn(themes, kept) ? kept as BuiltinTheme : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Apply a theme by setting CSS custom properties on the document root and loading the matching highlight.js stylesheet. */
@@ -587,6 +614,14 @@ function makePalette(name: ThemeName, world: ThemeWorld, label: string, scheme: 
   };
 }
 
+/** OpenClaw Control UI palettes: the coral accent marks focus and picks; status colours keep their meanings. */
+function openclaw(theme: Theme, accent: string, rgb: [number, number, number]): Theme {
+  theme.colors['--color-ring'] = accent;
+  theme.colors['--color-picked-edge'] = accent;
+  theme.colors['--color-picked'] = `rgba(${rgb.join(', ')}, 0.09)`;
+  return theme;
+}
+
 /** Use the imported hue, not arbitrary style rules. Keep Workbench's status meanings and code colors. */
 export function localTheme({ name, label, scheme, background, foreground, accent }: LocalPalette): Theme {
   const dark = scheme === 'dark';
@@ -702,6 +737,18 @@ export const themes: Record<BuiltinTheme, Theme> = {
     foreground: '#CDD3DE', heading: '#F0F3F9', muted: '#ABB2BF',
     blue: '#78B9F5', orange: '#EFAE73', red: '#F58B95', green: '#98C379', purple: '#C678DD',
   }),
+  'palette-openclaw': openclaw(palette('openclaw', 'OpenClaw', 'dark', {
+    background: '#0E1015', bar: '#13151B', card: '#161920', plate: '#171A21', popover: '#191C24',
+    line: '#262833', edge: '#2E3040', input: '#6E7080', written: '#1A1D26',
+    foreground: '#C4C4C8', heading: '#F4F4F5', muted: '#9A9AA3',
+    blue: '#7DB4FB', orange: '#F6AE3D', red: '#FA8A8A', green: '#4ADE80', purple: '#C9A2FC',
+  }), '#FF5C5C', [255, 92, 92]),
+  'palette-openclaw-light': openclaw(palette('openclaw-light', 'OpenClaw Light', 'light', {
+    background: '#FAF9F7', bar: '#F4F1EC', card: '#FFFFFF', plate: '#FDFCFA', popover: '#FFFFFF',
+    line: '#E8E4DC', edge: '#D6D0C5', input: '#8A8478', written: '#F4F1EC',
+    foreground: '#403C35', heading: '#211E1A', muted: '#5F5A52',
+    blue: '#1D4ED8', orange: '#92400E', red: '#B91C1C', green: '#166534', purple: '#6D28D9',
+  }), '#BD4531', [189, 69, 49]),
 };
 
 /** Built-ins are always available, independently of the local library. */

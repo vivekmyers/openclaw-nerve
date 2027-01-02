@@ -21,7 +21,7 @@ const at = (day: number, hour = 0, minute = 0, second = 0, month = 10, year = 20
 const NOW = at(23, 10, 26);
 
 describe('clocks and days', () => {
-  it('writes a time with 24 hours', () => {
+  it('writes a 12-hour time with lowercase am or pm', () => {
     expect([at(23, 8, 5), at(23), at(23, 23, 59)].map(formatClock)).toEqual(['8:05 am', '12:00 am', '11:59 pm']);
   });
 

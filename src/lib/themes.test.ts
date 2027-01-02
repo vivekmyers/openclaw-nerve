@@ -276,4 +276,15 @@ describe('central theme colors', () => {
       .toEqual(['components/NerveLogo.tsx', 'features/markdown/barsSample.ts', 'lib/themes.ts']);
   });
 
+  describe('embed theme', () => {
+    it('takes a known ?theme= for this tab only and keeps it on reload', async () => {
+      const { embedThemeName, EMBED_THEME_SESSION_KEY } = await import('./themes');
+      const kept = new Map<string, string>();
+      const session = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+      expect(embedThemeName('?theme=palette-openclaw', session)).toBe('palette-openclaw');
+      expect(kept.get(EMBED_THEME_SESSION_KEY)).toBe('palette-openclaw');
+      expect(embedThemeName('', session)).toBe('palette-openclaw');
+      expect(embedThemeName('?theme=nope', new Map() as never)).toBeNull();
+    });
+  });
 });

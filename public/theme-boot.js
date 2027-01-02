@@ -25,6 +25,8 @@
     'palette-gruvbox-light': ['light', 'gruvbox-light', '#FBF1C7'],
     'palette-rose-pine': ['dark', 'rose-pine', '#191724'],
     'palette-one-dark': ['dark', 'one-dark', '#191D24'],
+    'palette-openclaw': ['dark', 'openclaw', '#0E1015'],
+    'palette-openclaw-light': ['light', 'openclaw-light', '#FAF9F7'],
   };
   var fallback = 'workbench-night';
   var name = null;
@@ -54,6 +56,11 @@
   } catch (e) {
     name = null;
   }
+  // A host that frames Nerve (the OpenClaw plugin) may pick a theme for this tab only
+  try {
+    var asked = new URLSearchParams(location.search).get('theme') || sessionStorage.getItem('nerve:embed-theme');
+    if (asked && Object.prototype.hasOwnProperty.call(themes, asked)) { name = asked; local = null; moved = true; }
+  } catch (e) {}
   if (name === 'light' || name === 'classic-light') name = 'nerve-light';
   // A stored Night moves to Workbench Night once, when it became the default
   if (name === 'nerve-dark' && !moved) name = fallback;
