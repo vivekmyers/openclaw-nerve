@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { WorkboardCard } from './lib/workboard';
-import { dagSize, layoutDag, lineage, type DagEdge } from './lib/workboardDag';
+import { cardLinks, dagSize, layoutDag, lineage, type DagEdge } from './lib/workboardDag';
 
 import { dagFilterActive, dagFilterChoices, filterDagCards, noDagFilter, UNASSIGNED, type DagFilter } from './lib/dagFilter';
 
@@ -51,6 +51,22 @@ function statusWord(status: string) {
 }
 
 /** Leave the source box and enter the target box on the sides that face each other. */
+/** Which board link draws the line from an upstream card to the one that follows it. */
+export function edgeRelation(edge: DagEdge, links: ReadonlyMap<string, ReturnType<typeof cardLinks>>): 'parent' | 'blocks' | undefined {
+  const has = (id: string, types: readonly string[], target: string) => (links.get(id) ?? []).some((link) => typeof link.type === 'string' && types.includes(link.type) && link.targetCardId === target);
+  if (has(edge.from, ['blocks'], edge.to) || has(edge.to, ['blocked_by'], edge.from)) return 'blocks';
+  if (has(edge.from, ['child'], edge.to) || has(edge.to, ['parent'], edge.from)) return 'parent';
+  return undefined;
+}
+
+/** What a line says when the pointer is on it. */
+export function edgeLabel(from: string, to: string, relation: 'parent' | 'blocks' | undefined, hint?: boolean) {
+  if (hint) return `${to} waits for ${from} (guessed)`;
+  if (relation === 'blocks') return `${from} blocks ${to}`;
+  if (relation === 'parent') return `${from} is parent of ${to}`;
+  return `${to} waits for ${from}`;
+}
+
 function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
   const w = dagSize.nodeWidth, h = dagSize.nodeHeight;
   const ax = pad + a.x + w / 2, ay = pad + a.y + h / 2, bx = pad + b.x + w / 2, by = pad + b.y + h / 2;
@@ -109,8 +125,10 @@ function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, l
   /** The card whose hover "+" was pressed: the next card clicked will wait for it. */
   const [linkFrom, setLinkFrom] = useState<string>();
   const [linkSaid, setLinkSaid] = useState<string>();
-  const edges = [...layout.edges, ...layout.suggested];
+  const edges: (DagEdge & { hint?: boolean })[] = [...layout.edges, ...layout.suggested.map(edge => ({ ...edge, hint: true }))];
   const lit = useMemo(() => (focus ? lineage(focus, [...layout.edges, ...layout.suggested]) : undefined), [focus, layout.edges, layout.suggested]);
+  const relations = useMemo(() => new Map(layout.nodes.map(({ card }) => [card.id, cardLinks(card)])), [layout.nodes]);
+  const [hovered, setHovered] = useState<string>();
   const at = useMemo(() => new Map(layout.nodes.map((node) => [node.card.id, node])), [layout.nodes]);
   const owner = (id: string | null | undefined) => (id ? agents.find((agent) => agent.id === id)?.name ?? id : 'Unassigned');
 
@@ -148,18 +166,38 @@ function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, l
             const from = at.get(edge.from)!;
             const to = at.get(edge.to)!;
             const on = lit ? lit.has(edge.from) && lit.has(edge.to) : undefined;
-            return <path
-              key={(edge.hint ? '~' : '') + edge.from + '>' + edge.to}
+            const key = (edge.hint ? '~' : '') + edge.from + '>' + edge.to;
+            const label = edgeLabel(from.card.title, to.card.title, edgeRelation(edge, relations), edge.hint);
+            return <g key={key}>
+            <path
               className="workboard-dag-edge"
+              data-hover={hovered === key ? '' : undefined}
               data-running={from.card.status === 'running' || to.card.status === 'running' ? '' : undefined}
               data-dim={on === false ? '' : undefined}
               data-lit={on ? '' : undefined}
               data-hint={edge.hint ? '' : undefined}
               markerEnd="url(#workboard-dag-arrow)"
               d={edgePath(from, to)}
-            />;
+            />
+            <path
+              className="workboard-dag-edge-hit"
+              data-testid="workboard-dag-edge-hit"
+              d={edgePath(from, to)}
+              onMouseEnter={() => setHovered(key)}
+              onMouseLeave={() => setHovered((was) => (was === key ? undefined : was))}
+            ><title>{label}</title></path>
+            </g>;
           })}
         </svg>
+        {hovered && (() => {
+          const edge = edges.find((e: DagEdge & { hint?: boolean }) => (e.hint ? '~' : '') + e.from + '>' + e.to === hovered);
+          const a = edge && at.get(edge.from), b = edge && at.get(edge.to);
+          if (!edge || !a || !b) return null;
+          const x = pad + (a.x + b.x) / 2 + dagSize.nodeWidth / 2, y = pad + (a.y + b.y) / 2 + dagSize.nodeHeight / 2;
+          return <span className="workboard-dag-edge-label type-small" role="tooltip" style={{ left: x, top: y }}>
+            {edgeLabel(a.card.title, b.card.title, edgeRelation(edge, relations), edge.hint)}
+          </span>;
+        })()}
         {layout.nodes.map((node) => <Fragment key={node.card.id}><button
           data-link-source={linkFrom === node.card.id ? '' : undefined}
           type="button"

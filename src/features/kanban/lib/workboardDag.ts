@@ -47,7 +47,7 @@ interface CardLink {
 const upstream = new Set(['parent', 'blocked_by', 'depends_on']);
 const downstream = new Set(['child', 'blocks']);
 
-function cardLinks(card: WorkboardCard): CardLink[] {
+export function cardLinks(card: WorkboardCard): CardLink[] {
   const metadata = card.metadata as { links?: unknown } | undefined;
   const links = Array.isArray(metadata?.links) ? metadata.links : [];
   const parents = Array.isArray(card.parents) ? card.parents.map((targetCardId) => ({ type: 'parent', targetCardId })) : [];
