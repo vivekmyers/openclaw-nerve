@@ -499,3 +499,14 @@ anyway and the unsubscribe can still land afterwards.
 - Notification action buttons are not shown on every platform (support
   varies, notably on Firefox and Safari); the body click then opens the call
   with no action, and the app shows its own Answer / Decline.
+
+## Build watcher
+
+Besides the hourly and visibility-triggered service-worker update checks,
+the running page polls `/` about once a minute and fingerprints the hashed
+`/assets/` references in the served shell (src/pwa/buildVersion.ts). When the
+served build changes, a safe page (nothing typed, no quiet import) reloads
+straight onto the new build; otherwise the usual "Update available" notice
+appears. This is what keeps a window that sits open and visible — the desktop
+app, a pinned tab — from silently running an old bundle until the next hourly
+check. Failures (offline, server restarting) are ignored and retried.
