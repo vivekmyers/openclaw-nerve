@@ -160,3 +160,11 @@
   .workboard-dag-panel-link { color: var(--color-muted-foreground); text-decoration: underline; }
   .workboard-dag-panel-said { color: var(--color-muted-foreground); }
 }
+
+/* Graph filters: owner / status menus and collapse-Done toggle. */
+.workboard-dag-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.workboard-dag-filters label { display: inline-flex; align-items: center; gap: 4px; color: var(--color-muted-foreground); }
+.workboard-dag-filters select, .workboard-dag-filters button { font: inherit; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--color-border); background: transparent; color: var(--color-foreground); }
+.workboard-dag-filters button[aria-pressed="true"] { background: var(--color-accent, rgba(127,127,127,.15)); }
+
+.board-scroll:has(> .workboard-dag-filters) { flex-direction: column; }

@@ -11,7 +11,7 @@ describe('WorkboardDag actions', () => {
     const reassign = vi.fn().mockResolvedValue(undefined);
     render(<WorkboardDag loose boardName="Nerve" cards={[card('a', { agentId: 'forge' })]} agents={[{ id: 'forge', name: 'Forge' }, { id: 'nexus', name: 'Nexus' }]} actions={{ comment, reassign }} />);
     fireEvent.click(screen.getByTitle('Task a'));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'nexus' } });
+    fireEvent.change(screen.getAllByRole('combobox').find((el) => !el.getAttribute('aria-label')?.startsWith('Filter by'))!, { target: { value: 'nexus' } });
     await waitFor(() => expect(reassign).toHaveBeenCalledWith('a', 'nexus'));
     fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'looks good' } });
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));

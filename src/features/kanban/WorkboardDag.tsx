@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { WorkboardCard } from './lib/workboard';
 import { dagSize, layoutDag, lineage, type DagEdge } from './lib/workboardDag';
 
+import { dagFilterActive, dagFilterChoices, filterDagCards, noDagFilter, UNASSIGNED, type DagFilter } from './lib/dagFilter';
+
 type Agents = readonly { id: string; name: string }[];
 
 const pad = 12;
@@ -64,7 +66,43 @@ function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
 }
 
 /** Linked Workboard cards as a top-down dependency graph, laid out automatically. */
-export function WorkboardDag({ cards, boardName, agents, suggested = [], onOpen, loose = false, actions }: { actions?: DagActions; cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
+/** Owner / status menus and the collapse-Done toggle above the graph. */
+function DagFilterBar({ cards, agents, filter, onChange, doneHidden }: { cards: readonly WorkboardCard[]; agents: Agents; filter: DagFilter; onChange: (next: DagFilter) => void; doneHidden: number }) {
+  const choices = useMemo(() => dagFilterChoices(cards), [cards]);
+  const names = new Map(agents.map((agent) => [agent.id, agent.name]));
+  const hasDone = choices.statuses.includes('done');
+  return <div className="workboard-dag-filters type-small" role="group" aria-label="Filter graph">
+    <label>Owner{' '}
+      <select aria-label="Filter by owner" value={filter.owner} onChange={(event) => onChange({ ...filter, owner: event.target.value })}>
+        <option value="">Anyone</option>
+        {choices.owners.map((id) => <option key={id} value={id}>{names.get(id) ?? id}</option>)}
+        {choices.unassigned && <option value={UNASSIGNED}>Unassigned</option>}
+      </select>
+    </label>
+    <label>Status{' '}
+      <select aria-label="Filter by status" value={filter.status} onChange={(event) => onChange({ ...filter, status: event.target.value as DagFilter['status'] })}>
+        <option value="">Any</option>
+        {choices.statuses.map((status) => <option key={status} value={status}>{statusWord(status)}</option>)}
+      </select>
+    </label>
+    {hasDone && <button type="button" aria-pressed={filter.collapseDone} onClick={() => onChange({ ...filter, collapseDone: !filter.collapseDone })}>
+      {filter.collapseDone ? `Show Done${doneHidden ? ` (${doneHidden})` : ''}` : 'Collapse Done'}
+    </button>}
+    {dagFilterActive(filter) && <button type="button" onClick={() => onChange(noDagFilter)}>Clear</button>}
+  </div>;
+}
+
+export function WorkboardDag(props: { actions?: DagActions; cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
+  const [filter, setFilter] = useState<DagFilter>(noDagFilter);
+  const shown = useMemo(() => filterDagCards(props.cards, filter), [props.cards, filter]);
+  const bar = <DagFilterBar cards={props.cards} agents={props.agents} filter={filter} onChange={setFilter} doneHidden={shown.doneHidden} />;
+  if (dagFilterActive(filter) && !shown.cards.length) {
+    return <>{bar}<p className="workboard-note type-small text-muted-foreground">No cards match this filter.</p></>;
+  }
+  return <>{props.cards.length > 0 && bar}<WorkboardDagGraph {...props} cards={shown.cards} /></>;
+}
+
+function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, loose = false, actions }: { actions?: DagActions; cards: readonly WorkboardCard[]; boardName: string; agents: Agents; suggested?: readonly DagEdge[]; onOpen?: (id: string) => void; loose?: boolean }) {
   const layout = useMemo(() => layoutDag(cards, dagSize, suggested, { loose }), [cards, suggested, loose]);
   const [focus, setFocus] = useState<string>();
   const lit = useMemo(() => (focus ? lineage(focus, [...layout.edges, ...layout.suggested]) : undefined), [focus, layout.edges, layout.suggested]);
