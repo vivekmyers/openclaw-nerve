@@ -49,6 +49,19 @@ function openExternal(value) {
   }
 }
 
+const macChrome = {
+  titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 },
+  backgroundColor: '#111318', vibrancy: 'sidebar', visualEffectState: 'followWindow',
+};
+const shellCss = [
+  'html, body { background: transparent !important; }',
+  '.nerve-shell { background-color: transparent !important; }',
+  '.frame-columns { background-color: var(--color-background) !important; }',
+  '.top-bar { background-color: color-mix(in srgb, var(--color-bar) 72%, transparent) !important; -webkit-app-region: drag; }',
+  '.top-bar :is(button, a, input, select, textarea, [role="button"], [data-panel]) { -webkit-app-region: no-drag; }',
+  '.top-bar-row { padding-left: 78px !important; }',
+].join('\n');
+
 function openWindow() {
   if (win) {
     if (win.isMinimized()) win.restore();
@@ -57,9 +70,18 @@ function openWindow() {
   }
   win = new BrowserWindow({
     title: 'Nerve', width: 1280, height: 900, minWidth: 700, minHeight: 500,
+    ...(process.platform === 'darwin' ? macChrome : {}),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false },
   });
   const contents = win.webContents;
+  if (process.platform === 'darwin') {
+    // Native chrome: a translucent, draggable top bar over the window vibrancy, with room for the
+    // traffic lights. Only the Nerve UI gets it; the setup page keeps its own styling.
+    contents.on('did-finish-load', () => {
+      if (contents.isDestroyed() || contents.getURL().split('?')[0] === setup) return;
+      contents.insertCSS(shellCss).catch(console.error);
+    });
+  }
   contents.setWindowOpenHandler(({ url }) => {
     if (belongsToServer(contents.getURL(), server)) openExternal(url);
     return { action: 'deny' };
