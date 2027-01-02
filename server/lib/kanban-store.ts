@@ -10,7 +10,7 @@
  * @module
  */
 
-import { candidates, dispatcher } from './kanban-dispatch.js';
+import { operatorApprovedIds, candidates, dispatcher } from './kanban-dispatch.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -695,7 +695,7 @@ export class KanbanStore {
     return this.withStore(async () => {
       const { data } = await this.readSnapshot();
       const maxConcurrentRuns = data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns;
-      return candidates(data.tasks, since, Date.now(), maxConcurrentRuns);
+      return candidates(data.tasks, since, Date.now(), maxConcurrentRuns, operatorApprovedIds(data.proposals));
     });
   }
 
@@ -1169,7 +1169,7 @@ export class KanbanStore {
         throw new VersionConflictError(task.version, task);
       }
 
-      if (actor === dispatcher && !candidates(data.tasks, Number(process.env.NERVE_KANBAN_AUTO_SINCE), Date.now(), data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns).includes(task)) {
+      if (actor === dispatcher && !candidates(data.tasks, Number(process.env.NERVE_KANBAN_AUTO_SINCE), Date.now(), data.config.maxConcurrentRuns ?? DEFAULT_CONFIG.maxConcurrentRuns, operatorApprovedIds(data.proposals)).includes(task)) {
         throw new VersionConflictError(task.version, task);
       }
 

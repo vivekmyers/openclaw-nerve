@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest';
-import { candidates, makeDispatchTick } from './kanban-dispatch.js';
+import { candidates, makeDispatchTick, operatorApprovedIds } from './kanban-dispatch.js';
 import type { KanbanTask } from './kanban-store.js';
 
 const task: KanbanTask = { id: 'ok', creationId: 'one', status: 'todo', createdAt: 10, updatedAt: 10, createdBy: 'operator', assignee: 'agent:forge', title: 'Example', priority: 'normal', version: 1, labels: [], feedback: [], columnOrder: 0 };
@@ -77,4 +77,28 @@ it('starts every queued card in one dispatch pass', async () => {
   const tick = makeDispatchTick(async () => candidates([a, b], 5, Date.now(), 3), async () => true, start);
   await tick();
   expect(start.mock.calls.map(([t]) => (t as KanbanTask).id)).toEqual(['a', 'b']);
+});
+
+ it('does not mistake automatic assignment metadata for review feedback', () => {
+  const feedback = { at: 10, by: 'agent:nerve-triage', note: 'Nerve triage: auto-assigned via rule /./ — routing' };
+  const routed = { ...task, feedback: [feedback] };
+  expect(candidates([routed], 5)).toEqual([routed]);
+  expect(candidates([{ ...routed, feedback: [feedback, { ...feedback, by: 'operator' }] }], 5)).toEqual([]);
+  expect(candidates([{ ...routed, prerequisiteIds: ['unfinished'] }], 5)).toEqual([]);
+});
+
+it('starts agent-proposed cards only after the operator approved the proposal', () => {
+  const proposed = { ...task, id: 'prop', createdBy: 'agent:advocate' as const };
+  expect(candidates([proposed], 5, 30000)).toEqual([]);
+  const approved = operatorApprovedIds([{ type: 'create', status: 'approved', resolvedBy: 'operator', resultTaskId: 'prop' }]);
+  expect(candidates([proposed], 5, 30000, 1, approved)).toEqual([proposed]);
+  const autoPolicy = operatorApprovedIds([{ type: 'create', status: 'approved', resolvedBy: 'agent:advocate', resultTaskId: 'prop' }]);
+  expect(candidates([proposed], 5, 30000, 1, autoPolicy)).toEqual([]);
+});
+
+it('a planner split note does not block a card, but operator feedback still does', () => {
+  const split = { ...task, feedback: [{ at: 1, by: 'agent:nerve-planner' as const, note: 'Split into 2 subtasks in series: #a -> #b' }] };
+  expect(candidates([split], 5, 30000)).toEqual([split]);
+  const rejected = { ...task, feedback: [{ at: 1, by: 'operator' as const, note: 'Rejected: re-run later' }] };
+  expect(candidates([rejected], 5, 30000)).toEqual([]);
 });

@@ -1,6 +1,11 @@
 import type { KanbanTask } from './kanban-store.js';
 
 export const dispatcher = 'nerve:auto-dispatch';
+
+/** Ids of cards created by a proposal the operator approved: those count as operator-authored for dispatch. */
+export function operatorApprovedIds(proposals: ReadonlyArray<{ type?: string; status?: string; resolvedBy?: string; resultTaskId?: string }> = []) {
+  return new Set(proposals.filter(p => p.type === 'create' && p.status === 'approved' && p.resolvedBy === 'operator' && p.resultTaskId).map(p => p.resultTaskId!));
+}
 const hold = /\b(?:hold|held|blocked|paused?|waiting|stopped|manual|defer(?:red)?|backlog|no[- ]?auto(?:run)?|do not (?:start|run|execute|dispatch)|needs?[- ]approval|awaiting[- ]approval)\b/i;
 
 /**
@@ -8,7 +13,7 @@ const hold = /\b(?:hold|held|blocked|paused?|waiting|stopped|manual|defer(?:red)
  * concurrency slots. `maxConcurrentRuns` is the most cards that may sit in In Progress with a run
  * going at once; the default of one keeps single-run dispatch for callers that pass no limit.
  */
-export function candidates(tasks: KanbanTask[], since: number, now = Date.now(), maxConcurrentRuns = 1) {
+export function candidates(tasks: KanbanTask[], since: number, now = Date.now(), maxConcurrentRuns = 1, operatorApproved: ReadonlySet<string> = new Set()) {
   if (!(since > 0)) return [];
   const active = tasks.filter(t => t.status === 'in-progress' || t.run?.status === 'running').length;
   const slots = Math.max(0, maxConcurrentRuns - active);
@@ -17,9 +22,9 @@ export function candidates(tasks: KanbanTask[], since: number, now = Date.now(),
   return tasks.filter(t => {
     if (t.status !== 'todo' || !t.creationId || !t.assignee?.startsWith('agent:')) return false;
     const approved = process.env.NERVE_KANBAN_APPROVED === [t.creationId, t.version].join(':');
-    if (t.createdBy !== 'operator' && !approved) return false;
+    if (t.createdBy !== 'operator' && !approved && !operatorApproved.has(t.id)) return false;
     if (t.createdAt < since && !t.labels.includes('auto-run')) return false;
-    if (t.feedback.length || t.result || t.resultAt || t.sourceSessionKey || t.prerequisiteIds?.some(id => !done.has(id))) return false;
+    if (t.feedback.some(f => !(f.by === 'agent:nerve-triage' && f.note.startsWith('Nerve triage: auto-assigned via rule ')) && !(f.by === 'agent:nerve-planner' && f.note.startsWith('Split into '))) || t.result || t.resultAt || t.sourceSessionKey || t.prerequisiteIds?.some(id => !done.has(id))) return false;
     if ([t.title, t.description, ...t.labels].some(s => s && hold.test(s.replaceAll('_', ' ')))) return false;
     if (now - t.updatedAt < 15000) return false;
     const r = t.run;
