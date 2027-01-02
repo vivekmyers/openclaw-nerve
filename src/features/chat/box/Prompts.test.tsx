@@ -23,7 +23,7 @@ const items = () => screen.getAllByRole('menuitem').map((item) => item.textConte
 describe('the list behind Prompts', () => {
   it('lists what was asked, the latest first, and goes there', () => {
     const onGo = open();
-    expect(items()).toEqual(['Now the garden09:10', 'Water the plants09:01']);
+    expect(items()).toEqual(['Now the garden9:10 am', 'Water the plants9:01 am']);
     fireEvent.click(screen.getByRole('menuitem', { name: /Water the plants/ }));
     expect(onGo).toHaveBeenCalledWith(TURNS[0]);
     expect(screen.queryByRole('menu')).toBeNull();
@@ -32,7 +32,7 @@ describe('the list behind Prompts', () => {
   it('puts the pinned ones first', () => {
     open({ pinned: new Set([TURNS[0].key]) });
     expect(screen.getByText('Pinned')).toBeInTheDocument();
-    expect(items()).toEqual(['Water the plants09:01', 'Now the garden09:10', 'Water the plants09:01']);
+    expect(items()).toEqual(['Water the plants9:01 am', 'Now the garden9:10 am', 'Water the plants9:01 am']);
   });
 
   it('loads earlier messages and stays open, and says when nothing was asked', () => {

@@ -47,10 +47,10 @@ describe('a failed run in words', () => {
   const at = (hours: number, minutes: number, day = 23) => new Date(2026, 10, day, hours, minutes).getTime();
 
   it('says which, when, and when it tries again', () => {
-    expect(failureTitle({ what: 'Inbox triage', at: at(10, 15) }, now)).toBe('Inbox triage failed at 10:15');
-    expect(failureNote({ next: at(10, 45) }, now)).toBe('It tries again by itself at 10:45.');
-    expect(failureTitle({ what: 'Inbox triage', at: at(14, 0, 20) }, now)).toBe('Inbox triage failed on Friday at 14:00');
-    expect(failureNote({ next: at(8, 0, 24) }, now)).toBe('It tries again by itself tomorrow at 08:00.');
+    expect(failureTitle({ what: 'Inbox triage', at: at(10, 15) }, now)).toBe('Inbox triage failed at 10:15 am');
+    expect(failureNote({ next: at(10, 45) }, now)).toBe('It tries again by itself at 10:45 am.');
+    expect(failureTitle({ what: 'Inbox triage', at: at(14, 0, 20) }, now)).toBe('Inbox triage failed on Friday at 2:00 pm');
+    expect(failureNote({ next: at(8, 0, 24) }, now)).toBe('It tries again by itself tomorrow at 8:00 am.');
   });
 
   it('says why when nothing else is known, and nothing when that is not known either', () => {
