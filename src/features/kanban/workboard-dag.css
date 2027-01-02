@@ -160,6 +160,19 @@
     text-overflow: ellipsis;
     color: var(--color-muted-foreground);
   }
+  .workboard-dag-priority {
+    flex: none;
+    padding: 0 calc(5 * var(--u));
+    border-radius: calc(4 * var(--u));
+    border: 1px solid var(--chip);
+    color: var(--chip);
+    background: color-mix(in oklab, var(--chip) 14%, transparent);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .workboard-dag-priority[data-priority='urgent'] { --chip: var(--color-red-text, var(--color-red)); }
+  .workboard-dag-priority[data-priority='high'] { --chip: oklch(0.7 0.15 65); }
+  .workboard-dag-priority[data-priority='low'] { --chip: var(--color-muted-foreground); }
   .workboard-dag-dot {
     flex: none;
     width: calc(6 * var(--u));

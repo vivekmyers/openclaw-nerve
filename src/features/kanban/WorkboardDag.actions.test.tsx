@@ -18,4 +18,15 @@ describe('WorkboardDag actions', () => {
     await waitFor(() => expect(comment).toHaveBeenCalledWith('a', 'looks good'));
     expect(await screen.findByText('Comment added')).toBeTruthy();
   });
+
+  it('shows a priority chip on the node face for urgent, high and low, and none for normal', () => {
+    const cards = [card('u', { priority: 'urgent' }), card('h', { priority: 'high' }), card('n', { priority: 'normal' }), card('l', { priority: 'low' })];
+    render(<WorkboardDag loose cards={cards} boardName="Nerve" agents={[]} suggested={[]} />);
+    const chip = (id: string) => screen.getByRole('button', { name: new RegExp('Task ' + id) }).querySelector('.workboard-dag-priority');
+    expect(chip('u')).toHaveTextContent('Urgent');
+    expect(chip('u')).toHaveAttribute('data-priority', 'urgent');
+    expect(chip('h')).toHaveTextContent('High');
+    expect(chip('l')).toHaveTextContent('Low');
+    expect(chip('n')).toBeNull();
+  });
 });

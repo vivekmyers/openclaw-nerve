@@ -7,6 +7,10 @@ import { dagFilterActive, dagFilterChoices, filterDagCards, noDagFilter, UNASSIG
 type Agents = readonly { id: string; name: string }[];
 
 const pad = 12;
+/** The priority a Workboard card names. Normal adds nothing to the graph. */
+const PRIORITY_WORD: Partial<Record<WorkboardCard['priority'], string>> = { urgent: 'Urgent', high: 'High', low: 'Low' };
+
+
 
 /** What can be done to a card straight from the graph. Each returns once the change is saved. */
 export interface DagActions {
@@ -211,7 +215,7 @@ function WorkboardDagGraph({ cards, boardName, agents, suggested = [], onOpen, l
           onDoubleClick={onOpen && (() => onOpen(node.card.id))}
         >
           <span className="workboard-dag-title type-small">{node.card.title}</span>
-          <span className="workboard-dag-meta type-small"><span className="workboard-dag-dot" aria-hidden="true" />{statusWord(node.card.status)} · {owner(node.card.agentId)}</span>
+          <span className="workboard-dag-meta type-small"><span className="workboard-dag-dot" aria-hidden="true" />{statusWord(node.card.status)} · {owner(node.card.agentId)}{PRIORITY_WORD[node.card.priority] && <> · <span className="workboard-dag-priority" data-priority={node.card.priority}>{PRIORITY_WORD[node.card.priority]}</span></>}</span>
         </button>
         {actions?.waitFor && node.card.status !== 'done' && !linkFrom && <button
           type="button"
