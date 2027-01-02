@@ -102,3 +102,17 @@ it('a planner split note does not block a card, but operator feedback still does
   const rejected = { ...task, feedback: [{ at: 1, by: 'operator' as const, note: 'Rejected: re-run later' }] };
   expect(candidates([rejected], 5, 30000)).toEqual([]);
 });
+
+import { describe as d2, it as i2, expect as e2 } from 'vitest';
+d2('perAgentFreeRun', () => {
+  const now = 1_000_000_000;
+  const mk = (id: string, agent: string, status = 'todo', createdAt = now - 100000) => ({
+    id, status, assignee: agent, creationId: 'c' + id, createdBy: 'operator', createdAt, updatedAt: now - 100000,
+    labels: [], feedback: [], title: id, description: '',
+  }) as never;
+  i2('lets an idle agent start one card past the shared limit', () => {
+    const tasks = [mk('r1', 'agent:a', 'in-progress'), mk('t1', 'agent:a'), mk('t2', 'agent:b'), mk('t3', 'agent:b')];
+    e2(candidates(tasks, 1, now, 1, new Set(), false).map((t: { id: string }) => t.id)).toEqual([]);
+    e2(candidates(tasks, 1, now, 1, new Set(), true).map((t: { id: string }) => t.id)).toEqual(['t1', 't2']);
+  });
+});

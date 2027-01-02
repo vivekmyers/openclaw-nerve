@@ -13,18 +13,20 @@ const hold = /\b(?:hold|held|blocked|paused?|waiting|stopped|manual|defer(?:red)
  * concurrency slots. `maxConcurrentRuns` is the most cards that may sit in In Progress with a run
  * going at once; the default of one keeps single-run dispatch for callers that pass no limit.
  */
-export function candidates(tasks: KanbanTask[], since: number, now = Date.now(), maxConcurrentRuns = 1, operatorApproved: ReadonlySet<string> = new Set()) {
+export function candidates(tasks: KanbanTask[], since: number, now = Date.now(), maxConcurrentRuns = 1, operatorApproved: ReadonlySet<string> = new Set(), perAgentFreeRun = false) {
   if (!(since > 0)) return [];
-  const active = tasks.filter(t => t.status === 'in-progress' || t.run?.status === 'running').length;
-  const slots = Math.max(0, maxConcurrentRuns - active);
-  if (slots <= 0) return [];
+  const activeTasks = tasks.filter(t => t.status === 'in-progress' || t.run?.status === 'running');
+  // With perAgentFreeRun, each agent's first running card does not count against the shared limit.
+  const busyAgents = new Set(activeTasks.map(t => t.assignee).filter((a): a is NonNullable<typeof a> => !!a));
+  const active = perAgentFreeRun ? activeTasks.length - busyAgents.size : activeTasks.length;
+  let slots = Math.max(0, maxConcurrentRuns - active);
   const done = new Set(tasks.filter(t => t.status === 'done').map(t => t.id));
   return tasks.filter(t => {
     if (t.status !== 'todo' || !t.creationId || !t.assignee?.startsWith('agent:')) return false;
     const approved = process.env.NERVE_KANBAN_APPROVED === [t.creationId, t.version].join(':');
     if (t.createdBy !== 'operator' && !approved && !operatorApproved.has(t.id)) return false;
     if (t.createdAt < since && !t.labels.includes('auto-run')) return false;
-    if (t.feedback.some(f => !(f.by === 'agent:nerve-triage' && f.note.startsWith('Nerve triage: auto-assigned via rule ')) && !(f.by === 'agent:nerve-planner' && f.note.startsWith('Split into '))) || t.result || t.resultAt || t.sourceSessionKey || t.prerequisiteIds?.some(id => !done.has(id))) return false;
+    if (t.feedback.some(f => !(f.by === 'agent:nerve-triage' && f.note.startsWith('Nerve triage: auto-assigned via rule ')) && !(f.by === 'agent:nerve-planner' && f.note.startsWith('Split into ')) && f.by !== 'agent:nerve-outcome') || t.result || t.resultAt || t.sourceSessionKey || t.prerequisiteIds?.some(id => !done.has(id))) return false;
     if ([t.title, t.description, ...t.labels].some(s => s && hold.test(s.replaceAll('_', ' ')))) return false;
     if (now - t.updatedAt < 15000) return false;
     const r = t.run;
@@ -34,7 +36,11 @@ export function candidates(tasks: KanbanTask[], since: number, now = Date.now(),
     if (r.error === 'Spawn failed: sessions.create unavailable during gateway startup') return true;
     return r.error === 'Gateway connection closed before connect completed'
       && r.sessionKey === ['kanban-not-started', t.id, r.startedAt].join(':') && r.startedAt === r.endedAt;
-  }).sort((a,b) => a.createdAt - b.createdAt).slice(0, slots);
+  }).sort((a,b) => a.createdAt - b.createdAt).filter(t => {
+    if (perAgentFreeRun && !busyAgents.has(t.assignee!)) { busyAgents.add(t.assignee!); return true; }
+    if (slots > 0) { slots--; return true; }
+    return false;
+  });
 }
 
 /**

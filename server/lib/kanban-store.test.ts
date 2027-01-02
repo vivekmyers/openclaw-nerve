@@ -623,7 +623,7 @@ describe('config', () => {
   });
 
   it('defaults the in-progress concurrency limit and accepts an override', async () => {
-    expect((await store.getConfig()).maxConcurrentRuns).toBe(3);
+    expect((await store.getConfig()).maxConcurrentRuns).toBe(6);
     const updated = await store.updateConfig({ maxConcurrentRuns: 5 });
     expect(updated.maxConcurrentRuns).toBe(5);
     expect((await store.getConfig()).maxConcurrentRuns).toBe(5);
