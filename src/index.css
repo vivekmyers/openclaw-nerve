@@ -515,17 +515,11 @@ html[data-theme="light"] .summary-shimmer-line > span::after {
   min-height: 240px;
 }
 
-/* The words that name an agent, a command or a skill lie on a plate of tinted glass, the same in the message
-   box and in the messages: a clear fill, light along the upper edge, a fine rim and the shadow of what rests.
-   Nothing lies behind the plate but the flat ground, so there is nothing to blur. */
 .pill,
 .md-chip {
   border-radius: 999px;
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--color-primary-foreground) 14%, transparent), transparent 60%) color-mix(in srgb, var(--token-color) 20%, transparent);
-  box-shadow:
-    inset 0 1px 0 0 color-mix(in srgb, var(--color-primary-foreground) 30%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, var(--token-color) 48%, transparent),
-    0 1px 2px var(--color-plate-shadow);
+  background: color-mix(in srgb, var(--token-color) 38%, var(--color-background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--token-color) 72%, transparent);
 }
 .md-chip {
   display: inline-block;
