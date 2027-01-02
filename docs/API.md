@@ -3375,7 +3375,7 @@ All task endpoints return a `KanbanTask` object. Optional fields are left out of
 
 When saving a draft, send its original `creationId` on PATCH (`null` for a legacy record). A replacement with the same ID and version returns 409. For newly picked links, include `prerequisiteCreations` as an array of `{id, creationId}` pairs alongside `prerequisiteIds`. Selecting a task that has since been replaced returns 400. These optional checks run under the write lock. They are not stored on the task.
 
-Task lists and board summaries include `unresolvedPrerequisiteCount` for linked tasks. Only `done` resolves a reference. Cancelling, reopening or deleting the prerequisite leaves a warning. A deleted ID stays reserved while referenced. Remove it or replace it in the next link edit. Links are advisory. They never trigger, block or cancel execution, and the disk format remains compatible with older readers.
+Task lists and board summaries include `unresolvedPrerequisiteCount` for linked tasks. Only `done` resolves a reference. Cancelling, reopening or deleting the prerequisite leaves a warning. A deleted ID stays reserved while referenced. Remove it or replace it in the next link edit. Unresolved links block new starts, including when the prerequisite is missing.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -3416,6 +3416,7 @@ Task lists and board summaries include `unresolvedPrerequisiteCount` for linked 
 | `startedAt` | `number` | Epoch milliseconds |
 | `endedAt` | `number` | Epoch milliseconds |
 | `status` | `string` | `running`, `done`, `error`, `aborted` |
+| `phase` | `string` | Optional launch phase: `queued` or `executing` |
 | `error` | `string` | Error message when the run failed, for example `Spawn failed: ...` or `Run timed out (polling limit reached)`. On an `aborted` run: the gateway did not confirm that the agent stopped |
 
 The `run` link is owned by the server: `PATCH` ignores it.
@@ -3436,10 +3437,14 @@ A status key is lowercase kebab-case, 1 to 64 characters (`^[a-z0-9]+(?:-[a-z0-9
 | `in-progress` (run `running`) | `todo` | The run fails, times out or cannot be launched (run `error`), or `POST .../abort` (run `aborted`) |
 | `review` | `done` | `POST /api/kanban/tasks/:id/approve` |
 | `review` | `todo` | `POST /api/kanban/tasks/:id/reject` (clears `run`, `result`, `resultAt`) |
-| any status (run `running`) | any other allowed status except `in-progress` | `PATCH` with `status`, reorder, or an applied update proposal. The run ends as `aborted` (with `endedAt`) and the agent session gets a best-effort `chat.abort`, as with `POST .../abort`; the task stays in the column it was moved to. This holds whatever column the task was in, for example `review` to `done` with the run still `running`. A task with no run, or a run that is not `running`, keeps its run as it is |
-| any | any allowed status | `PATCH` with `status`, reorder, or an applied update proposal. No workflow checks, and the run is not touched except as the row above says |
+| any status (run `running`) | any other allowed status except `in-progress` | `PATCH` with `status`, reorder, or an applied update proposal. The run ends as `aborted` (with `endedAt`) and the agent session gets a best-effort `chat.abort`, as with `POST .../abort`; the task stays in the column it was moved to. A task with no run, or a run that is not `running`, keeps its run as it is |
+| any | any allowed status | `PATCH` with `status`, reorder, or an applied update proposal. Done requires evidence. The run is not touched except as the row above says |
 
 No workflow endpoint moves a task to `cancelled`; use `PATCH` or reorder. Every status change through these paths places the task at the end of its new column, except reorder, which places it at `targetIndex`.
+
+### `GET /api/kanban/delivery`
+
+Returns board-wide task counts, for example `{ "started": 12, "verified": 8, "autonomous": 3, "manual": 5, "corrected": 2, "autonomousRate": 0.25 }`. `started` counts tasks with a nonqueued run or recorded outcome, excluding nonstarts. `verified` counts verified completions. `autonomous` counts automatic verification without corrective intervention. `manual` counts manual verification; `corrected` can overlap it. `autonomousRate` is `autonomous / started`, or `null` without starts. Use the same denominator for verified delivery.
 
 ### `GET /api/kanban/tasks`
 
@@ -3535,7 +3540,7 @@ Create a new task. It is appended to the end of its column.
 |-------|------|----------|-------------|
 | `title` | `string` | Yes | Task title (1 to 500 chars) |
 | `description` | `string` | No | Description (max 10000 chars) |
-| `status` | `string` | No | Initial status (any allowed status, no workflow check). Defaults to the board's `defaults.status` (`todo` by default) |
+| `status` | `string` | No | Initial status (subject to the Done evidence requirement). Defaults to the board's `defaults.status` (`todo` by default) |
 | `priority` | `string` | No | Priority. Defaults to the board's `defaults.priority` (`normal` by default) |
 | `createdBy` | `string` | No | `"operator"` or `"agent:<name>"`. Default: `"operator"` |
 | `sourceSessionKey` | `string` | No | Originating session key (max 500 chars) |
@@ -3578,7 +3583,7 @@ Update a task. Requires the current `version` for optimistic concurrency (CAS). 
 | `version` | `number` | Yes | Current task version (integer, 1 or more) |
 | `title` | `string` | No | New title (1 to 500 chars) |
 | `description` | `string \| null` | No | New description (max 10000 chars). `null` clears |
-| `status` | `string` | No | New status. No workflow checks; the task moves to the end of the new column. A status change to any status other than `in-progress` while the run is `running` ends the run as `aborted` and asks the gateway to stop the agent session, as `POST .../abort` does (best effort, see there). With no run, or a run that is not `running`, nothing happens to the run |
+| `status` | `string` | No | New status. Done requires evidence; the task moves to the end of the new column. A status change to any status other than `in-progress` while the run is `running` ends the run as `aborted` and asks the gateway to stop the agent session, as `POST .../abort` does (best effort, see there). With no run, or a run that is not `running`, nothing happens to the run |
 | `priority` | `string` | No | New priority |
 | `assignee` | `string \| null` | No | New assignee (canonicalized). `null` clears |
 | `labels` | `string[]` | No | Replaces all labels (max 50, each max 100 chars) |
@@ -3631,7 +3636,7 @@ Delete a task permanently. Works in any status. A run that is under way is stopp
 
 ### `POST /api/kanban/tasks/:id/reorder`
 
-Move a task to a position in its own column or in another column. CAS-versioned. This is a plain move with no workflow checks (moving a task to `in-progress` does not start a run). A status change to any status other than `in-progress` while the run is `running` ends the run as `aborted` (with `endedAt`) and asks the gateway to stop the run's agent session, as `POST .../abort` does; with no run, or a run that is not `running`, nothing happens to the run. The stop request is best effort and skipped when the run has no child session yet (the launch is still in flight; Nerve then sends it when the launch links the child). The task stays in the column it was moved to.
+Move a task to a position in its own column or in another column. CAS-versioned. Done requires evidence (moving a task to `in-progress` does not start a run). A status change to any status other than `in-progress` while the run is `running` ends the run as `aborted` (with `endedAt`) and asks the gateway to stop the run's agent session, as `POST .../abort` does; with no run, or a run that is not `running`, nothing happens to the run. The stop request is best effort and skipped when the run has no child session yet (the launch is still in flight; Nerve then sends it when the launch links the child). The task stays in the column it was moved to.
 
 **Rate limit:** General (60/min)
 
@@ -3666,7 +3671,13 @@ The target column's tasks are renumbered `0`, `1`, `2` and so on with the moved 
 
 ### `POST /api/kanban/tasks/:id/execute`
 
-Start an agent run for a task in `todo` or `backlog` and move it to `in-progress`. The response comes back before the agent is launched; launching and completion tracking run in the background.
+Request a run for a task in `todo` or `backlog`. The response precedes the background launch.
+
+Every start, including automatic starts and restarts after rejection, requires all prerequisites to be `done` and free capacity both across the entire board and at the gateway. Changing assignees cannot bypass these limits. A refused start is not queued. Resolve the blocker or wait for capacity before trying again.
+
+An accepted start reserves capacity (`run.phase: "queued"`). Only `run.phase: "executing"` confirms worker execution. Both phases use `run.status: "running"`. Use `/abort` to stop a run.
+
+Automatic reassignment is bounded and limited to low-risk reads. If recovery stops, inspect the failure before reassigning or starting again. For `run.resultUnavailable`, use `/retry-result`: it reads only the original worker’s history and never reruns the task.
 
 **Rate limit:** General (60/min)
 
@@ -3712,7 +3723,7 @@ Start an agent run for a task in `todo` or `backlog` and move it to `in-progress
 **Notes:**
 - Pollers check 3 seconds after launch, then every 5 seconds, for up to 720 checks (about 60 minutes). After that the run fails with `Run timed out (polling limit reached)`.
 - Pollers live in the server process. When Nerve restarts, it picks up every task that is still `in-progress` with a running run, 3 seconds after start-up, from the identifiers stored on the run. A resumed poller reads the child session before the limit counts the run's age, so a run that finished while Nerve was down completes as below, and a run that is still going has its 720 checks counted from `run.startedAt`. A child that has left the session list is read from its history, and the run completes only when the history ends with the agent's final reply (`__openclaw.runTerminal`, or `stopReason: "stop"`). Otherwise it keeps being polled until the limit.
-- On success the task moves to `review` with the agent's last message as `result` (`Completed (no result text)` when there is none). Kanban markers in it become proposals and are stripped from `result`.
+- Nerve strips proposal markers from the final reply and saves the remaining `result` for review. Only independently verified read-only task lookups can close automatically. Missing output is not evidence.
 - On failure the task moves back to `todo` with `run.status: "error"` and `run.error` set. A launch failure shows as `Spawn failed: <message>`. A child that times out, is interrupted (a gateway restart) or is stopped ends the run at the next check, as `Agent run timed out`, `Agent run was interrupted` or `Agent run was stopped`; a stopped child sends its parent root no report.
 
 ### `POST /api/kanban/tasks/:id/retry-result`
@@ -3747,7 +3758,7 @@ Complete the task's active run. Nerve's own pollers update the store directly an
 | `result` | `string` | No | Agent output (max 50000 chars). Kanban markers are turned into proposals and stripped |
 | `error` | `string` | No | Error message (max 5000 chars). If set, the run fails, the task moves to `todo`, `result` is cleared, and markers are not parsed |
 
-Without `error`: `run.status` becomes `done`, the task moves to `review`, and a non-empty `result` is stored with `resultAt`. Proposals from markers use `proposedBy: "agent:<sessionKey>"` and `sourceSessionKey: <sessionKey>`; a marker that fails validation is skipped.
+Without `error`: `run.status` becomes `done`, the task normally moves to `review`, and a non-empty `result` is stored with `resultAt`. Proposals from markers use `proposedBy: "agent:<sessionKey>"` and `sourceSessionKey: <sessionKey>`; a marker that fails validation is skipped.
 
 **Response:** The updated `KanbanTask` object.
 
@@ -3762,7 +3773,9 @@ Without `error`: `run.status` becomes `done`, the task moves to `review`, and a 
 
 ### `POST /api/kanban/tasks/:id/approve`
 
-Approve a task in review. Moves it to `done`.
+Approve a task in review. Done requires evidence of what was delivered and how it was checked. A successful run alone is not evidence. PATCH, reorder and proposals cannot bypass this requirement. Only a read-only task lookup whose answer Nerve independently verifies can close automatically. Otherwise inspect the result, then approve with the reviewed `version` or reject with a note explaining what is missing.
+
+For automatic verification, use an operator-created, normal or low priority lookup of an older task. Example title: `Check Kanban task priority: fix-login-bug`. Leave the description empty. The worker must return exactly `Verified Kanban task fix-login-bug: priority=high` if the current priority is high. `Report` and `Verify` also work. Supported fields are `status` (built-in), `priority`, `assignee` and `unresolved prerequisites` (count). For status, `Verified Kanban task fix-login-bug: done` is also valid. Attachments, a source session, feedback beyond creation triage or labels outside `auto-run`, `triage:auto`, `read-only` and `readonly` disqualify the lookup. Nerve checks the answer against the board, not the worker’s assertion.
 
 **Rate limit:** General (60/min)
 
@@ -3778,6 +3791,7 @@ Approve a task in review. Moves it to `done`.
 |-------|------|----------|-------------|
 | `note` | `string` | No | Approval note (max 5000 chars). Added to `feedback` as `operator` |
 | `version` | `number` | No | The task `version` the operator reviewed. If the task changed since (a worker sent a newer result back to review), it stays in `review` and the request answers 409. Without it, any task in `review` is approved |
+| `followUp` | `object` | No | Create a dependent task in the same save. Requires a non-blank `title` (max 500 chars); accepts `description` (max 10,000 chars). The approved task becomes its prerequisite. |
 
 **Response:** The updated `KanbanTask` object with `status: "done"`.
 
@@ -3891,6 +3905,7 @@ List Kanban proposals (suggested task creations and updates).
 | `payload` | `object` | Proposed task fields (assignee canonicalized) |
 | `sourceSessionKey` | `string` | Optional originating session key |
 | `proposedBy` | `string` | `"operator"` or `"agent:<name>"` |
+| `sourceTaskId` | `string` | Originating task ID for proposals emitted by a task run. A pending proposal appears downstream in the Nerve DAG. |
 | `proposedAt` | `number` | Epoch milliseconds |
 | `status` | `string` | `pending`, `approved`, `rejected` |
 | `version` | `number` | 1 when created, 2 after it is approved or rejected through the API. Not used for concurrency checks |
@@ -3899,7 +3914,7 @@ List Kanban proposals (suggested task creations and updates).
 | `reason` | `string` | Rejection reason |
 | `resultTaskId` | `string` | ID of the created or updated task |
 
-Proposals are sorted most recent first.
+Proposals are sorted most recent first. Pending proposals may include `triage` with a `kind` (`duplicate`, `decision` or `ready`) and a string `reason`. Use the reason when deciding whether to approve or reject. Even `ready` does not change the approval policy.
 
 **Errors:**
 
@@ -3936,7 +3951,7 @@ Create a proposal. Agents usually create them through Kanban markers in their ru
 
 **Create payload fields:** `title` (required, 1 to 500 chars), `description` (max 10000), `status`, `priority`, `assignee`, `labels` (max 50, each max 100), `model` (max 200), `thinking`, `dueAt`, `estimateMin` (0 or more). The created task gets `createdBy` set to the proposal's `proposedBy`.
 
-**Update payload fields:** `id` (required, must reference an existing task), `title` (1 to 500), `description` (max 10000), `status`, `priority`, `assignee`, `labels` (max 50, each max 100), `result` (max 50000). Applying an update skips the version check and the workflow checks, increments the task's `version`, and moves the task to the end of its column if `status` changes. A status change to any status other than `in-progress` while the run is `running` ends the run as `aborted` and asks the gateway to stop the agent session, as `PATCH` does (best effort, see `POST .../abort`); with no run, or a run that is not `running`, nothing happens to the run. This also holds for an update the board applies at once under `proposalPolicy: "auto"`, including one from a marker in another task's result.
+**Update payload fields:** `id` (required, must reference an existing task), `title` (1 to 500), `description` (max 10000), `status`, `priority`, `assignee`, `labels` (max 50, each max 100), `result` (max 50000). Applying an update skips the version check but still requires evidence for Done, increments the task's `version`, and moves the task to the end of its column if `status` changes. A status change to any status other than `in-progress` while the run is `running` ends the run as `aborted` and asks the gateway to stop the agent session, as `PATCH` does (best effort, see `POST .../abort`); with no run, or a run that is not `running`, nothing happens to the run. This also holds for an update the board applies at once under `proposalPolicy: "auto"`, including one from a marker in another task's result.
 
 **Response (201):** The created proposal object.
 

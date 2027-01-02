@@ -35,7 +35,7 @@ Nerve is a **local-first** web cockpit for an AI agent. Its security model assum
 |--------|------------|
 | **Cross-site requests (CSRF)** | Cross-origin requests that need a CORS preflight (JSON bodies, `PUT`, `PATCH`, `DELETE`) are allowed only from listed origins. With auth on, the session cookie is `SameSite=Strict`, so browsers do not send it on cross-site requests. |
 | **Cross-site scripting (XSS)** | CSP `script-src 'self' https://s3.tradingview.com` with no inline scripts. Markdown renders without raw HTML, apart from one exception that builds elements itself (see Markdown below), and every place that injects HTML runs it through DOMPurify. KaTeX runs with `trust: false`. |
-| **Clickjacking** | `X-Frame-Options: SAMEORIGIN` and CSP `frame-ancestors 'self'`: only Nerve itself can frame its pages (the PDF viewer does). |
+| **Clickjacking** | By default only Nerve can frame its pages. You can explicitly allow trusted Control UI origins with `NERVE_FRAME_ANCESTORS`. |
 | **Network sniffing** | Optional HTTPS. `Strict-Transport-Security` when `NODE_ENV=production`. |
 | **Abuse and resource exhaustion** | Per-client rate limits on most API routes, a global request body limit, and a 10,000-entry cap on the rate limit store. |
 | **Directory traversal** | Paths are resolved and checked against a prefix allowlist or the workspace root. |
@@ -136,7 +136,7 @@ The `securityHeaders` middleware sets these on every response, except that a rou
 | Header | Value | Purpose |
 |--------|-------|---------|
 | `Content-Security-Policy` | See below | Defence in depth against XSS |
-| `X-Frame-Options` | `SAMEORIGIN` | Only Nerve can frame its pages |
+| `X-Frame-Options` | `SAMEORIGIN` by default | Omitted when extra frame ancestors are configured; CSP then controls framing. |
 | `X-Content-Type-Options` | `nosniff` | No MIME sniffing |
 | `X-XSS-Protection` | `1; mode=block` | Legacy XSS filter for old browsers |
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` | Only when `NODE_ENV=production` (the installer's services set it) |
@@ -161,10 +161,12 @@ media-src 'self' blob:;
 frame-src 'self' https://s3.tradingview.com https://www.tradingview.com
           https://www.tradingview-widget.com https://s.tradingview.com https://www.google.com;
 worker-src 'self';
-frame-ancestors 'self';
+frame-ancestors 'self' [NERVE_FRAME_ANCESTORS];
 base-uri 'self';
 form-action 'self'
 ```
+
+For the [OpenClaw sidebar](../integrations/openclaw-plugin/README.md), `NERVE_FRAME_ANCESTORS` adds trusted HTTP(S) origins, separated by spaces. A site on this list can put Nerve inside a page it controls. Use exact browser origins without paths or wildcards; remove entries when no longer needed. This does not grant CORS access or change cookie policy.
 
 What the external sources are for:
 

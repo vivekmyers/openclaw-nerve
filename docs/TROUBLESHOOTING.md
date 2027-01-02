@@ -40,6 +40,12 @@ If setup guessed wrong, override it: `NERVE_GATEWAY_LOCATION=remote npm run setu
 
 **Fix:** Run it non-interactively: `npm run setup -- --defaults --access-mode local` (or `network`, `custom`, `tailscale-ip`, `tailscale-serve`). From SSH, `ssh -t` gives it a terminal.
 
+### Nerve is missing or blank in the OpenClaw sidebar
+
+The plugin is optional. On the gateway host, run `openclaw plugins inspect nerve`. For a fresh install use `npm run sidebar:install` in a Nerve checkout and review the prompts. Reload the Control UI and look under **Pages → Nerve**. Drag it to the icon rail if the shortcut is missing.
+
+If the page opens but is blank, check that the same browser can open the Nerve URL directly. Set `NERVE_FRAME_ANCESTORS` in Nerve's `.env` to the trusted **Control UI origin** (for example `http://127.0.0.1:18789`), then restart Nerve. For a different Nerve address, set `plugins.entries.nerve.config.url` on the gateway. See [sidebar troubleshooting](../integrations/openclaw-plugin/README.md#troubleshooting) for login loops, proxy policies and pinning.
+
 ### The gateway stops after setup or an install
 
 **Symptom:** Setup prints `Stopped the gateway process because openclaw gateway restart failed`, and afterwards the gateway does not answer `curl http://127.0.0.1:18789/health`. Nerve's `/health` reports `"gateway":"unreachable"`.

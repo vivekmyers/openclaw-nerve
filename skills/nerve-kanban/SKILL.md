@@ -18,7 +18,7 @@ Use this skill to manage tasks on the Nerve Kanban board through its REST API.
 
 - **Task IDs** are slugs made from the title (for example `fix-login-bug`), not UUIDs. Proposal IDs are UUIDs.
 - **CAS versioning:** PATCH and reorder require the task's current `version` (and PATCH also accepts optional `creationId` and `prerequisiteCreations` guards). `execute`, `approve` and `reject` accept an optional `version` (`execute` also accepts `creationId`). On a mismatch you get `409 { "error": "version_conflict", ... "latest" }` (reorder with a missing `anchor` returns `409 { "error": "anchor_changed", ... }`). Retry with `latest.version`.
-- **Prerequisites:** `prerequisiteIds` (up to 50 distinct task IDs) links advisory prerequisite tasks on create or PATCH; they never block or trigger execution. Task list responses include `unresolvedPrerequisiteCount` for linked tasks.
+- **Prerequisites:** Set `prerequisiteIds` on create or PATCH (up to 50 distinct IDs). A positive `unresolvedPrerequisiteCount` blocks starts, including for missing tasks.
 - **Polling and conditional reads:** `GET /api/kanban/tasks` and `GET /api/kanban/proposals` return `X-Kanban-Revision` and a per-URL weak `ETag` (send `If-None-Match` for `304`). `GET /api/kanban/tasks?view=board` returns lightweight board cards.
 - **Statuses** are column keys. Built-in: `backlog`, `todo`, `in-progress`, `review`, `done`, `cancelled`. The board config can add custom lowercase kebab-case keys. An unknown status returns `400` with an `allowed` list.
 - **Priorities:** `critical`, `high`, `normal`, `low`.
@@ -41,7 +41,7 @@ Default board: `backlog` (Backlog), `todo` (To Do), `in-progress` (In Progress),
 | `review` | `done` | `POST /api/kanban/tasks/:id/approve` (takes optional `version`) |
 | `review` | `todo` | `POST /api/kanban/tasks/:id/reject` (note required, optional `version`, clears run and result) |
 | any (run `running`) | any other allowed status except `in-progress` | PATCH `status`, reorder or an applied update proposal: the run ends as `aborted` and Nerve asks the gateway to stop the agent session (best effort, as with `/abort`); the task stays where you moved it. No run, or a run that is not `running`: nothing happens to the run |
-| any | any allowed status | PATCH `status`, reorder or an applied update proposal: no workflow checks. The run is untouched except as the row above says |
+| any | any allowed status | PATCH `status`, reorder or an applied update proposal: Done requires evidence. The run is untouched except as the row above says |
 
 A wrong-state workflow call returns `409 { "error": "invalid_transition", "from", "to", "details", "message" }`, with the reason in `details` and `message`.
 
@@ -56,6 +56,7 @@ A wrong-state workflow call returns `409 { "error": "invalid_transition", "from"
 
 | Action | Method | Path |
 |---|---|---|
+| Delivery counts and autonomous rate | GET | `/api/kanban/delivery` |
 | List tasks | GET | `/api/kanban/tasks` |
 | Get task | GET | `/api/kanban/tasks/:id` |
 | Create task | POST | `/api/kanban/tasks` |
@@ -80,9 +81,11 @@ A wrong-state workflow call returns `409 { "error": "invalid_transition", "from"
 
 ### Creating and executing a task
 1. `POST /api/kanban/tasks` with `{ "title": "...", "description": "...", "status": "todo", "assignee": "agent:<id>" }`. The response has the task `id` and `version`. Send `status` explicitly: the board's default status is configurable, and execute accepts only `todo` or `backlog`.
-2. `POST /api/kanban/tasks/:id/execute`. The task moves to `in-progress` and the agent is launched in the background.
-3. When the run ends, the task moves to `review` with the agent's summary in `result` (or back to `todo` with `run.error` on failure). Poll `GET /api/kanban/tasks/:id` to follow it.
-4. `POST /api/kanban/tasks/:id/approve` moves it to `done`, or `POST /api/kanban/tasks/:id/reject` with a `note` sends it back to `todo`.
+2. `POST /api/kanban/tasks/:id/execute`. Every start, including automatic starts and restarts after rejection, requires all prerequisites to be `done` and free capacity both across the entire board and at the gateway. Changing assignees cannot bypass these limits. A refused start is not queued. Resolve the blocker or wait for capacity before trying again. An accepted start reserves capacity (`run.phase: "queued"`). Only `run.phase: "executing"` confirms worker execution. Both phases use `run.status: "running"`. Use `/abort` to stop a run.
+3. Poll `GET /api/kanban/tasks/:id` for the result or `run.error`. Automatic reassignment is bounded and limited to low-risk reads. If recovery stops, inspect the failure before reassigning or starting again. For `run.resultUnavailable`, use `/retry-result`: it reads only the original worker’s history and never reruns the task.
+4. Done requires evidence of what was delivered and how it was checked. A successful run alone is not evidence. PATCH, reorder and proposals cannot bypass this requirement. Only a read-only task lookup whose answer Nerve independently verifies can close automatically. Otherwise inspect the result, then approve with the reviewed `version` or reject with a note explaining what is missing. Use `/approve` or `/reject` on the task in review.
+
+For board-wide delivery, read `GET /api/kanban/delivery`. Use `started` as the denominator for `verified` and `autonomous` (automatic verification without corrective intervention). A `null` autonomous rate means there were no starts.
 
 ### Handling version conflicts
 Always send `version` with PATCH and reorder. On `409 version_conflict`, take `latest` from the response, reapply your change and retry with `latest.version`.
@@ -95,6 +98,8 @@ The board can auto-assign and dedupe cards when its config carries a `triage` bl
 3. `POST /api/kanban/triage/sweep` plans the same for existing cards without writing; add `{ "apply": true }` to assign, and to label exact-duplicate titles with `triage:duplicate-of:<id>` (reversible: remove the label, and later sweeps do not put it back; an obsolete label the sweep removed stays if you re-add it). Without a `triage` block the sweep returns `409 triage_disabled`.
 
 ### Proposing changes (as an agent)
+Pending proposals may include `triage` with a `kind` (`duplicate`, `decision` or `ready`) and a string `reason`. Use the reason when deciding whether to approve or reject. Even `ready` does not change the approval policy.
+
 1. `POST /api/kanban/proposals` with `{ "type": "create", "payload": { "title": "..." }, "proposedBy": "agent:<name>" }`, or `{ "type": "update", "payload": { "id": "<task-id>", "status": "..." }, ... }`.
 2. Check `status` in the response: `pending` waits for the operator; `approved` means auto policy applied it.
 

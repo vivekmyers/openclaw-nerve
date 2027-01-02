@@ -461,7 +461,7 @@ The focus ring is 3 wide, blue, and 2 away from the control. In rows that touch 
 - Say who did it, and only when the app knows.
 - Show no time, count or name that is not recorded. Leave the place empty.
 - An error says what happened, what is untouched and what to do: "The mail server did not answer. No mail was changed. It tries again at 10:45."
-- Times have 24 hours (`formatClock`). Near ones say both: "at 10:45, in 19 minutes" (`timeInWords`).
+- Times use a 12-hour clock with lowercase am or pm (`formatClock`). Near ones say both: "at 10:45 am, in 19 minutes" (`timeInWords`).
 - Durations are "46s", "1m 52s", "2h 05m" (`formatDuration`). A running clock is "5:07" (`formatRunningClock`).
 - Counts in a sentence are words up to twelve (`numberWord`); in tables, tabs and the top bar they are figures.
 - Every action that can be undone says so for 6 seconds.

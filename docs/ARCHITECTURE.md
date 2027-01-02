@@ -239,7 +239,7 @@ Every route file in `server/routes/` is mounted from `server/app.ts`. See [API.m
 | `files.ts` | `GET /api/files` | Serves local image files by path (image types only, traversal blocked) |
 | `upload-config.ts`, `upload-reference.ts` | `GET /api/upload-config`, `POST /api/upload-reference/resolve` | Attachment upload mode and limits; turns uploads or workspace paths into canonical workspace references (workspace paths, and every file with a Gateway that advertises no attachment limits; other browser uploads, images included, go to the Gateway in `chat.send`) |
 | `beads.ts` | `GET /api/beads/:id` | Bead details through the `bd` CLI (`bd show <id> --json`) |
-| `kanban.ts` | `/api/kanban/tasks` (CRUD, `reorder`, `execute`, `complete`, `approve`, `reject`, `abort`), `/api/kanban/proposals` (list, create, `approve`, `reject`), `/api/kanban/config` | Task board. See [Kanban subsystem](#kanban-subsystem) |
+| `kanban.ts` | `/api/kanban/delivery`, `/api/kanban/tasks` (CRUD, `reorder`, `execute`, `retry-result`, `complete`, `approve`, `reject`, `abort`), `/api/kanban/proposals` (list, create, `approve`, `reject`), `/api/kanban/config` | Task board. See [Kanban subsystem](#kanban-subsystem) |
 | `scratchpad.ts` | `GET`/`POST /api/scratchpad/notes`, `PATCH`/`DELETE /api/scratchpad/notes/:id` | The operator's notes, from `scratchpad-store.ts`. See [Scratchpad](./API.md#scratchpad) |
 | `notes.ts` | `GET`/`POST /api/notes`, `POST /api/notes/search`, `GET`/`PATCH`/`DELETE /api/notes/:id` | Agent notes API over `scratchpad-store.ts`, sharing validation and error mapping with `scratchpad.ts` through `note-api.ts` (the agent side accepts `NERVE_NOTES_TOKEN`; delete is operator-only). See [Notes (agent API)](./API.md#notes-agent-api) |
 | `skills.ts` | `GET /api/skills` | `openclaw skills list --json --agent <id>` for the selected agent |
@@ -409,16 +409,24 @@ Every task has a `version` that increments on each mutation. `PATCH /api/kanban/
 { "error": "version_conflict", "serverVersion": 5, "latest": { "...": "..." } }
 ```
 
-Workflow actions check the task's status. `POST /api/kanban/tasks/:id/approve` also accepts an optional `version` field and returns `409 version_conflict` if the task changed since it was reviewed. That check runs only when the caller sends the reviewed `version`: without it, approving a task that changed while it was in review succeeds, as long as the task is still in review. Execute, complete, reject and abort do not take a version.
+Workflow actions check task status. Send the reviewed `version` on approve or reject to prevent acting on a changed result (`409 version_conflict`). Execute also accepts a version guard.
+
+Done requires evidence of what was delivered and how it was checked. A successful run alone is not evidence. PATCH, reorder and proposals cannot bypass this requirement. Only a read-only task lookup whose answer Nerve independently verifies can close automatically. Otherwise inspect the result, then approve with the reviewed `version` or reject with a note explaining what is missing.
 
 ### Execution
 
-`POST /api/kanban/tasks/:id/execute` runs inside a per-task mutex (`kanban-execute:<id>`). A task already in progress gets `409 duplicate_execution`. Every task then runs as a child of an agent root:
+`POST /api/kanban/tasks/:id/execute` runs inside a per-task mutex (`kanban-execute:<id>`). A task already in progress gets `409 duplicate_execution`. Every start, including automatic starts and restarts after rejection, requires all prerequisites to be `done` and free capacity both across the entire board and at the gateway. Changing assignees cannot bypass these limits. A refused start is not queued. Resolve the blocker or wait for capacity before trying again.
+
+An accepted start reserves capacity (`run.phase: "queued"`). Only `run.phase: "executing"` confirms worker execution. Both phases use `run.status: "running"`. Use `/abort` to stop a run.
+
+Automatic reassignment is bounded and limited to low-risk reads. If recovery stops, inspect the failure before reassigning or starting again. For `run.resultUnavailable`, use `/retry-result`: it reads only the original worker’s history and never reruns the task.
+
+Every admitted task runs as a child of an agent root:
 
 - **The parent root** is the assigned agent’s `agent:<id>:main`. For unassigned, operator and legacy main tasks Nerve uses the default agent in `agents.list`, with `agent:main:main` reserved as the legacy fallback. The root must exist in `sessions.list`. Nerve stores it on the run and creates a child there. The poller reads the reply, saves it and any proposals in a single board update, then attempts a parent report. A stopped child sends no report. The result recovery action reads the existing child and cannot launch a new one.
 - **No `sessions_spawn`**: unassigned tasks used to be spawned with the `sessions_spawn` HTTP tool. A child spawned over `/tools/invoke` inherits that endpoint's tool deny list (`exec`, `shell`, `fs_write` and more), so it could not run a shell. Only the poller for such older runs remains: it reads the `subagents` tool every 5 seconds and fetches the reply with `sessions_history`.
 
-Both pollers stop after 720 attempts (60 minutes) and fail the run with "Run timed out (polling limit reached)". They also stop when the task no longer matches the run. A successful run moves the task to `review` with the reply as its result; a failed one returns it to `todo`. A child whose run ended `timeout`, `interrupted` or `killed` counts as failed at once: a stopped run as "Agent run was stopped", the other two with the child's error, or "Agent run timed out" and "Agent run was interrupted" when it has none.
+Both pollers stop after 720 attempts (60 minutes) and fail the run with "Run timed out (polling limit reached)". They also stop when the task no longer matches the run. A successful run normally moves the task to `review` with the reply as its result; a failed one returns it to `todo`. A child whose run ended `timeout`, `interrupted` or `killed` counts as failed at once: a stopped run as "Agent run was stopped", the other two with the child's error, or "Agent run timed out" and "Agent run was interrupted" when it has none.
 
 Pollers live in server memory. On startup `resumeKanbanRuns()` picks up each
 `in-progress` task with a `running` run using the stored session identifiers
@@ -431,11 +439,13 @@ Model and thinking resolve as: execute request, then task, then the board's `def
 
 ### Markers and proposals
 
+Pending proposals may include `triage` with a `kind` (`duplicate`, `decision` or `ready`) and a string `reason`. Use the reason when deciding whether to approve or reject. Even `ready` does not change the approval policy.
+
 When a run finishes (through the poller or `POST .../complete`), its result is scanned for markers:
 
 ```
 [kanban:create]{"title":"Fix login bug","priority":"high"}[/kanban:create]
-[kanban:update]{"id":"abc","status":"done"}[/kanban:update]
+[kanban:update]{"id":"abc","status":"review"}[/kanban:update]
 ```
 
 Each valid marker becomes a proposal, and the markers are stripped from the saved result. The full format is in [Agent Markers](./AGENT-MARKERS.md). The board's `proposalPolicy` decides what happens next: `confirm` (default) keeps proposals pending until the operator approves or rejects them in the inbox; `auto` applies them on creation.

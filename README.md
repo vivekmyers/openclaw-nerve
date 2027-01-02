@@ -164,6 +164,8 @@ It runs every step without prompts, keeps Nerve on localhost and asks before exp
 - **[Cloud](docs/DEPLOYMENT-C.md):** run Nerve and the gateway in the cloud.
 - **[Tailscale](docs/TAILSCALE.md):** reach any of them privately from your other devices.
 
+**Want Nerve in the OpenClaw sidebar?** Opt in during local interactive setup, or run `npm run sidebar:install` on the gateway host. Allow the Control UI origin to frame Nerve, then open **Pages → Nerve**. See the [sidebar guide](integrations/openclaw-plugin/README.md) for addresses, pinning, theme matching and troubleshooting.
+
 <details><summary><strong>Manual install</strong></summary>
 
 ```bash

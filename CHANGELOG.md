@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Agent keys show the icon or emoji configured in OpenClaw, with letters when none is available. Identity artwork stays separate from the agent's working, waiting or failed status
 - **Task triage:** a board with a `triage` config block auto-assigns unassigned cards to agents by ordered rules (with veto guards) and labels exact-duplicate titles `triage:duplicate-of:<id>`; a `POST /api/kanban/triage/sweep` plans the same for existing cards and applies on request. Every change lands as a card note that says how to undo it
+- **Assignee picker, top two with confidence:** the route model now returns its best agent, a runner-up and a confidence, and a low-confidence `POST /api/kanban/route` answer is shown but not preselected. The Create task picker keeps the pick and its alternative at the top of the suggestions, marks the confidence beside "Suggested", and assigns nobody when the model is under 50% sure; hovering a chip says why it fits
 - **Composer references:** type `@` to find an agent by name or ID, or `/` for a command. Known agent references and commands appear as editable pills. Picking one does not send the message; mentions stay as text in the current conversation and do not notify or route to another agent
 - The top bar counts for the whole fleet: how many wait on you, failed and work. The first opens the Desk, the others the agents they count. No other place repeats these numbers
 - **Desk:** what waits longest and matters most stands large, with everything needed to decide; the rest are rows with one button each. Three or more of a kind from one agent are one row with one button for all. An action takes effect at once, is sent after 6 seconds and can be undone until then. Later sets something aside for an hour, until this evening, until tomorrow or until it changes. What arrives while you read waits behind "2 new". `v` opens a chat beside the list, `h` is Later and `e` is Dismiss
@@ -65,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A run that only built the work, and left it out of the running system, is no longer called full success. A summary that says the change is staged, not deployed, or needs a build, restart or rollout to go live now marks the run as partial with the reason "implemented but not deployed", so the card waits for the deploy step instead of counting as delivered. Work that reports it went live, and a handoff that waits on subtasks, keeps its own class
 - A message goes to the chat you wrote it in, also when you open another chat before it is out, and it survives a reload in that moment. On the Desk, what you decided for a chat goes out before a message to it
 - Pins set in two windows of the same chat no longer overwrite each other
 - Changing a memory leaves every other byte of its file alone. Adding or deleting one used to even out blank lines and line ends in the whole file
